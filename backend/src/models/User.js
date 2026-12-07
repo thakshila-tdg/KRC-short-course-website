@@ -8,15 +8,15 @@ const userSchema = new mongoose.Schema(
     nic: { type: String, default: '' },
     password_hash: { type: String, required: true },
     preferred_language: { type: String, default: 'English' },
+    // Limitation 5 Fix: Store regional centre on the student account
+    centre: { type: String, default: 'Nawala (Colombo)' },
     role: { type: String, enum: ['student', 'instructor', 'admin', 'superadmin'], default: 'student' },
-    // Staff profile (shown on the public Staff page when public_profile is true)
     title: { type: String, default: '' },
     department: { type: String, default: '' },
     qualifications: { type: String, default: '' },
     bio: { type: String, default: '' },
     photo_url: { type: String, default: '' },
     public_profile: { type: Boolean, default: false },
-    // Accounts created by staff start with a temporary password that must be changed
     must_change_password: { type: Boolean, default: false },
     created_by: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
     failed_login_attempts: { type: Number, default: 0 },

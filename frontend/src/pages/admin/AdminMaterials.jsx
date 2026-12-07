@@ -1,8 +1,8 @@
-import { useState, useEffect } from 'react'
+﻿import { useState, useEffect } from 'react'
 import { api } from '../../lib/api'
 import {
   RiFileTextLine, RiAddLine, RiPencilLine, RiDeleteBinLine,
-  RiCloseLine, RiCheckLine, RiDownload2Line
+  RiCloseLine, RiUploadCloud2Line, RiExternalLinkLine
 } from 'react-icons/ri'
 
 export default function AdminMaterials() {
@@ -12,7 +12,8 @@ export default function AdminMaterials() {
   const [error, setError] = useState('')
   const [modal, setModal] = useState(null) // null | 'add' | 'edit' | 'delete'
   const [selected, setSelected] = useState(null)
-  const [form, setForm] = useState({ courseTitleOrSlug: '', name: '', size: '2.5 MB', filePath: '' })
+  const [form, setForm] = useState({ courseTitleOrSlug: '', name: '', size: '', filePath: '' })
+  const [file, setFile] = useState(null)
   const [saving, setSaving] = useState(false)
   const [msg, setMsg] = useState('')
 
@@ -33,9 +34,10 @@ export default function AdminMaterials() {
     setForm({
       courseTitleOrSlug: courses[0]?.title || 'Marketing Analytics',
       name: '',
-      size: '2.5 MB',
+      size: '',
       filePath: ''
     })
+    setFile(null)
     setModal('add')
     setMsg('')
   }
@@ -45,9 +47,10 @@ export default function AdminMaterials() {
     setForm({
       courseTitleOrSlug: m.course_title,
       name: m.name,
-      size: m.size || '2.5 MB',
+      size: m.size || '',
       filePath: m.file_path || ''
     })
+    setFile(null)
     setModal('edit')
     setMsg('')
   }
@@ -61,6 +64,19 @@ export default function AdminMaterials() {
   const closeModal = () => {
     setModal(null)
     setSelected(null)
+    setFile(null)
+  }
+
+  const handleFileChange = (e) => {
+    const picked = e.target.files?.[0]
+    if (!picked) return
+    setFile(picked)
+    const sizeMb = (picked.size / (1024 * 1024)).toFixed(2)
+    setForm((prev) => ({
+      ...prev,
+      name: prev.name || picked.name,
+      size: `${sizeMb} MB`
+    }))
   }
 
   const handleSave = async (e) => {
@@ -68,8 +84,25 @@ export default function AdminMaterials() {
     setSaving(true)
     setMsg('')
     try {
+      const baseUrl = import.meta.env.VITE_API_URL || '/api'
+      const token = localStorage.getItem('token')
+
       if (modal === 'add') {
-        await api('/admin/materials', { method: 'POST', body: form })
+        const payload = new FormData()
+        payload.append('courseTitleOrSlug', form.courseTitleOrSlug)
+        payload.append('name', form.name)
+        payload.append('size', form.size || '1.0 MB')
+        if (form.filePath) payload.append('filePath', form.filePath)
+        if (file) payload.append('file', file)
+
+        const res = await fetch(`${baseUrl}/admin/materials`, {
+          method: 'POST',
+          headers: token ? { Authorization: `Bearer ${token}` } : {},
+          credentials: 'include',
+          body: payload
+        })
+        const data = await res.json()
+        if (!res.ok || !data.success) throw new Error(data.message || 'Upload failed')
       } else {
         await api(`/admin/materials/${selected.id}`, { method: 'PUT', body: form })
       }
@@ -102,13 +135,13 @@ export default function AdminMaterials() {
           <h1 className="text-2xl font-black text-brand-navy flex items-center gap-2">
             <RiFileTextLine className="text-brand-orange" size={24} /> Learning Materials
           </h1>
-          <p className="text-xs text-gray-500 mt-1">Upload and manage lecture notes, handouts, and laboratory guides.</p>
+          <p className="text-xs text-gray-500 mt-1">Upload cloud-hosted lecture notes, handouts, and laboratory guides.</p>
         </div>
         <button
           onClick={openAdd}
           className="flex items-center gap-2 rounded-xl bg-brand-orange px-4 py-2.5 text-xs font-bold text-white hover:brightness-95 transition shadow"
         >
-          <RiAddLine size={16} /> Add Material
+          <RiAddLine size={16} /> Upload Material
         </button>
       </div>
 
@@ -132,7 +165,16 @@ export default function AdminMaterials() {
                 <tr key={m.id} className="hover:bg-gray-50 transition">
                   <td className="py-3 px-4">
                     <p className="font-bold text-brand-navy">{m.name}</p>
-                    <p className="text-[10px] text-gray-400 font-mono">{m.file_path || 'Direct link/file'}</p>
+                    {m.file_path && (
+                      <a
+                        href={m.file_path}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="mt-0.5 inline-flex items-center gap-1 text-[11px] font-semibold text-blue-600 hover:underline"
+                      >
+                        Open Hosted File <RiExternalLinkLine size={12} />
+                      </a>
+                    )}
                   </td>
                   <td className="py-3 px-4 text-gray-600 font-semibold">{m.course_title}</td>
                   <td className="py-3 px-4 text-gray-500">{m.size}</td>
@@ -184,8 +226,19 @@ export default function AdminMaterials() {
               </select>
             </div>
 
+            {modal === 'add' && (
+              <div>
+                <label className="block text-xs font-semibold text-gray-700 mb-1">Select Study Material File (PDF, ZIP, MP4, DOCX)</label>
+                <label className="flex items-center justify-center gap-2 rounded-xl border border-dashed border-brand-navy/40 bg-brand-mist/30 p-3 text-xs font-semibold text-brand-navy cursor-pointer hover:bg-brand-mist/60">
+                  <RiUploadCloud2Line size={18} className="text-brand-orange" />
+                  <span>{file ? file.name : 'Choose File to Upload to Cloud...'}</span>
+                  <input type="file" onChange={handleFileChange} className="hidden" />
+                </label>
+              </div>
+            )}
+
             <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1">Document / Material Name</label>
+              <label className="block text-xs font-semibold text-gray-700 mb-1">Document / Material Title</label>
               <input
                 type="text"
                 required
@@ -196,26 +249,27 @@ export default function AdminMaterials() {
               />
             </div>
 
-            <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1">File Size or Type</label>
-              <input
-                type="text"
-                value={form.size}
-                onChange={(e) => setForm({ ...form, size: e.target.value })}
-                placeholder="e.g. 3.4 MB"
-                className="w-full rounded-xl border border-gray-300 py-2.5 px-3 text-xs outline-none focus:border-brand-navy"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1">File Path or Download URL</label>
-              <input
-                type="text"
-                value={form.filePath}
-                onChange={(e) => setForm({ ...form, filePath: e.target.value })}
-                placeholder="e.g. /docs/materials/slides-03.pdf or https://..."
-                className="w-full rounded-xl border border-gray-300 py-2.5 px-3 text-xs outline-none focus:border-brand-navy"
-              />
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-gray-700 mb-1">File Size</label>
+                <input
+                  type="text"
+                  value={form.size}
+                  onChange={(e) => setForm({ ...form, size: e.target.value })}
+                  placeholder="e.g. 3.4 MB"
+                  className="w-full rounded-xl border border-gray-300 py-2.5 px-3 text-xs outline-none focus:border-brand-navy"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-gray-700 mb-1">External URL (Optional)</label>
+                <input
+                  type="text"
+                  value={form.filePath}
+                  onChange={(e) => setForm({ ...form, filePath: e.target.value })}
+                  placeholder="https://..."
+                  className="w-full rounded-xl border border-gray-300 py-2.5 px-3 text-xs outline-none focus:border-brand-navy"
+                />
+              </div>
             </div>
 
             {msg && <p className="text-xs font-bold text-red-600">{msg}</p>}
@@ -225,7 +279,7 @@ export default function AdminMaterials() {
                 Cancel
               </button>
               <button disabled={saving} className="rounded-xl bg-brand-orange px-5 py-2 text-xs font-bold text-white hover:brightness-95">
-                {saving ? 'Saving...' : 'Save Material'}
+                {saving ? 'Uploading...' : 'Save Material'}
               </button>
             </div>
           </form>

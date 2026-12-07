@@ -7,6 +7,7 @@ import { requireAuth } from '../middleware/auth.js'
 import { asyncHandler } from '../lib/asyncHandler.js'
 import { serialize } from '../lib/serialize.js'
 import { str, randomDigits } from '../lib/text.js'
+import { upload } from '../lib/cloudinary.js'
 
 const router = Router()
 
@@ -18,8 +19,8 @@ async function createWithUniqueRef(data) {
     try {
       return await Application.create({ ...data, app_ref: `OUSL-APP-2026-${randomDigits()}` })
     } catch (err) {
-      const duplicateRef = err.code === 11000 && err.keyPattern && err.keyPattern.app_ref
-      if (!duplicateRef) throw err
+      if (err.code === 11000 && err.keyPattern && err.keyPattern.app_ref) continue
+      throw err
     }
   }
   throw new Error('Could not generate a unique application reference. Please try again.')
@@ -31,23 +32,25 @@ async function createPayment(data, preferredRef) {
     try {
       return await Payment.create({ ...data, ref })
     } catch (err) {
-      const duplicateRef = err.code === 11000 && err.keyPattern && err.keyPattern.ref
-      if (!duplicateRef) throw err
-      ref = `BOC-NWL-${randomDigits(1000000, 10000000)}`
+      if (err.code === 11000 && err.keyPattern && err.keyPattern.ref) {
+        ref = `BOC-NWL-${randomDigits(1000000, 10000000)}`
+        continue
+      }
+      throw err
     }
   }
   throw new Error('Could not record the payment reference. Please try again.')
 }
 
-// 1. POST /api/applications - submit a new course application (guests allowed)
-router.post('/', asyncHandler(async (req, res) => {
+// 1. POST /api/applications - submit a new course application with deposit slip & duplicate check
+router.post('/', upload.single('depositSlip'), asyncHandler(async (req, res) => {
   const b = req.body || {}
   const courseSlug = str(b.courseSlug)
   const fullName = str(b.fullName)
   const nic = str(b.nic)
-  const email = str(b.email)
+  const email = str(b.email).toLowerCase()
   const phone = str(b.phone)
-  const centre = str(b.centre)
+  const centre = str(b.centre) || (req.user && req.user.centre) || 'Nawala (Colombo)'
 
   if (!courseSlug || !fullName || !nic || !email || !phone || !centre) {
     return res.status(400).json({ success: false, message: 'Required application fields are missing.' })
@@ -56,42 +59,71 @@ router.post('/', asyncHandler(async (req, res) => {
     return res.status(400).json({ success: false, message: 'Please provide a valid email address.' })
   }
 
+  // Limitation 5 Fix: Block duplicate applications before creating payment records
+  const existingApp = await Application.findOne({
+    course_slug: courseSlug,
+    $or: [{ nic }, { email }]
+  }).lean()
+
+  if (existingApp) {
+    return res.status(409).json({
+      success: false,
+      message: `Duplicate application blocked: You have already applied for this course (Ref: ${existingApp.app_ref}, Status: ${existingApp.status}).`
+    })
+  }
+
   const course = await Course.findOne({ slug: courseSlug }).lean()
   const courseTitle = str(b.courseTitle) || (course && course.title) || 'Short Course'
   const amount = str(b.amount) || (course && course.fee) || 'Rs. 20,000'
   const paymentMethod = str(b.paymentMethod) || 'boc_voucher'
   const userId = req.user ? req.user.id : null
+  const depositSlipUrl = req.file ? req.file.path : str(b.depositSlipUrl)
 
-  const application = await createWithUniqueRef({
-    user_id: userId,
-    course_slug: courseSlug,
-    course_title: courseTitle,
-    full_name: fullName,
-    name_with_initials: str(b.nameWithInitials),
-    nic,
-    dob: str(b.dob),
-    gender: str(b.gender) || 'Male',
-    email,
-    phone,
-    address: str(b.address),
-    centre,
-    qualification: str(b.qualification),
-    work_exp: str(b.workExp),
-    payment_method: paymentMethod,
-    voucher_ref: str(b.voucherRef) || `VOUCHER-${randomDigits()}`,
-    amount,
-    status: 'Verified' // demo behaviour: payments are not checked against a real bank
-  })
+  let application
+  try {
+    application = await createWithUniqueRef({
+      user_id: userId,
+      course_slug: courseSlug,
+      course_title: courseTitle,
+      full_name: fullName,
+      name_with_initials: str(b.nameWithInitials),
+      nic,
+      dob: str(b.dob),
+      gender: str(b.gender) || 'Male',
+      email,
+      phone,
+      address: str(b.address),
+      centre,
+      qualification: str(b.qualification),
+      work_exp: str(b.workExp),
+      payment_method: paymentMethod,
+      voucher_ref: str(b.voucherRef) || `VOUCHER-${randomDigits()}`,
+      deposit_slip_url: depositSlipUrl,
+      amount,
+      // Limitation 1 Fix: Requires admin verification instead of auto-verifying
+      status: 'Pending Verification'
+    })
+  } catch (err) {
+    if (err.code === 11000) {
+      return res.status(409).json({
+        success: false,
+        message: 'You have already submitted an application for this course.'
+      })
+    }
+    throw err
+  }
 
-  // Signed-in students also get a payment record and an enrollment
+  // Signed-in students get a pending payment record and enrollment
   if (userId) {
     await createPayment(
       {
         user_id: userId,
+        app_ref: application.app_ref,
         date: new Date().toISOString().slice(0, 10),
         amount,
         method: paymentMethod === 'online_card' ? 'BOC Online Card IPG' : 'Bank of Ceylon Nawala',
-        status: 'Verified'
+        deposit_slip_url: depositSlipUrl,
+        status: 'Pending Verification'
       },
       str(b.voucherRef) || `BOC-NWL-${randomDigits(1000000, 10000000)}`
     )
@@ -109,9 +141,9 @@ router.post('/', asyncHandler(async (req, res) => {
         title: courseTitle,
         faculty: (course && course.faculty) || 'Faculty of Open & Distance Learning',
         progress: 0,
-        next_session: 'Orientation Scheduled - Notice via SMS',
+        next_session: 'Pending Payment Verification',
         coordinator: (course && typeof course.coordinator === 'string' && course.coordinator) || 'Course Secretariat',
-        status: 'Active',
+        status: 'Pending',
         modules: DEFAULT_MODULES
       })
     }
@@ -119,7 +151,7 @@ router.post('/', asyncHandler(async (req, res) => {
 
   res.status(201).json({
     success: true,
-    message: 'Application successfully registered and verified.',
+    message: 'Application submitted. Your bank deposit slip is pending admin verification.',
     appRef: application.app_ref,
     applicationId: String(application._id)
   })
@@ -144,7 +176,7 @@ router.get('/:ref', requireAuth, asyncHandler(async (req, res) => {
   const isOwner =
     (application.user_id && String(application.user_id) === req.user.id) ||
     application.email.toLowerCase() === req.user.email.toLowerCase()
-  if (!isOwner && req.user.role !== 'admin') {
+  if (!isOwner && req.user.role !== 'admin' && req.user.role !== 'superadmin') {
     return res.status(404).json({ success: false, message: 'Application reference not found.' })
   }
 

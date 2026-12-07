@@ -1,57 +1,62 @@
-import { useState, useMemo } from 'react'
+import { useState, useMemo, useEffect } from 'react'
 import { useSearchParams, Link } from 'react-router-dom'
 import {
   RiSearchLine,
-  RiFilter3Line,
-  RiTimeLine,
-  RiMoneyDollarCircleLine,
-  RiCheckDoubleLine,
-  RiSparklingFill,
   RiCloseLine,
   RiArrowRightLine
 } from 'react-icons/ri'
 import { Hero, CourseCard, Breadcrumb, CtaBlock } from '../components/ui'
-import { allShortCourses, categoriesList, deliveryModes } from '../data/coursesData'
+import { allShortCourses as fallbackCourses, categoriesList, deliveryModes } from '../data/coursesData'
+import { api } from '../lib/api'
 
 export default function ShortCourses() {
   const [searchParams, setSearchParams] = useSearchParams()
   const initialCategory = searchParams.get('category') || 'All Courses'
   const initialQuery = searchParams.get('q') || ''
 
+  const [courses, setCourses] = useState(fallbackCourses)
   const [search, setSearch] = useState(initialQuery)
   const [selectedCategory, setSelectedCategory] = useState(initialCategory)
   const [selectedMode, setSelectedMode] = useState('All Modes')
   const [sortBy, setSortBy] = useState('default')
 
-  // Filter and sort courses
+  useEffect(() => {
+    api('/courses')
+      .then((res) => {
+        if (res?.courses?.length) {
+          setCourses(res.courses)
+        }
+      })
+      .catch(() => {})
+  }, [])
+
   const filteredCourses = useMemo(() => {
-    return allShortCourses.filter((course) => {
-      // Category filter
-      const matchesCategory =
-        selectedCategory === 'All Courses' ||
-        course.category.toLowerCase().includes(selectedCategory.toLowerCase()) ||
-        course.faculty.toLowerCase().includes(selectedCategory.toLowerCase())
+    return courses
+      .filter((course) => {
+        const matchesCategory =
+          selectedCategory === 'All Courses' ||
+          course.category?.toLowerCase().includes(selectedCategory.toLowerCase()) ||
+          course.faculty?.toLowerCase().includes(selectedCategory.toLowerCase())
 
-      // Mode filter
-      const matchesMode =
-        selectedMode === 'All Modes' ||
-        (course.mode && course.mode.toLowerCase() === selectedMode.toLowerCase())
+        const matchesMode =
+          selectedMode === 'All Modes' ||
+          (course.mode && course.mode.toLowerCase() === selectedMode.toLowerCase())
 
-      // Search query
-      const matchesSearch =
-        !search ||
-        course.title.toLowerCase().includes(search.toLowerCase()) ||
-        course.category.toLowerCase().includes(search.toLowerCase()) ||
-        course.shortDescription.toLowerCase().includes(search.toLowerCase())
+        const matchesSearch =
+          !search ||
+          course.title?.toLowerCase().includes(search.toLowerCase()) ||
+          course.category?.toLowerCase().includes(search.toLowerCase()) ||
+          (course.shortDescription || course.short_description || '').toLowerCase().includes(search.toLowerCase())
 
-      return matchesCategory && matchesMode && matchesSearch
-    }).sort((a, b) => {
-      if (sortBy === 'fee-low') return (a.feeNum || 0) - (b.feeNum || 0)
-      if (sortBy === 'fee-high') return (b.feeNum || 0) - (a.feeNum || 0)
-      if (sortBy === 'title') return a.title.localeCompare(b.title)
-      return a.id - b.id
-    })
-  }, [search, selectedCategory, selectedMode, sortBy])
+        return matchesCategory && matchesMode && matchesSearch
+      })
+      .sort((a, b) => {
+        if (sortBy === 'fee-low') return (a.feeNum || a.fee_num || 0) - (b.feeNum || b.fee_num || 0)
+        if (sortBy === 'fee-high') return (b.feeNum || b.fee_num || 0) - (a.feeNum || a.fee_num || 0)
+        if (sortBy === 'title') return a.title.localeCompare(b.title)
+        return (a.order || a.id || 0) - (b.order || b.id || 0)
+      })
+  }, [courses, search, selectedCategory, selectedMode, sortBy])
 
   const handleCategoryClick = (cat) => {
     setSelectedCategory(cat)
@@ -71,7 +76,6 @@ export default function ShortCourses() {
 
   return (
     <>
-      {/* Hero Banner */}
       <Hero image="/images/hero-home.jpg" overlay="bg-brand-navy/85" className="py-16 md:py-20">
         <span className="rounded-full bg-brand-orange/90 px-3.5 py-1 text-xs font-bold uppercase tracking-wider text-white">
           Accredited Short Programmes
@@ -80,17 +84,15 @@ export default function ShortCourses() {
           Short Courses at OUSL
         </h1>
         <p className="mt-4 max-w-2xl text-lg text-gray-200">
-          Explore all 60+ university-certified short courses offered across 6 faculties. Designed for working professionals, school leavers, and lifelong learners with flexible delivery modes.
+          Explore all {courses.length}+ university-certified short courses offered across 6 faculties. Designed for working professionals, school leavers, and lifelong learners with flexible delivery modes.
         </p>
       </Hero>
 
       <Breadcrumb trail={[{ label: 'Short Courses' }]} />
 
       <section className="mx-auto max-w-[1280px] px-5 py-8">
-        {/* Search & Filter Bar */}
         <div className="rounded-3xl border border-gray-200 bg-white p-6 shadow-sm">
           <div className="grid gap-4 md:grid-cols-12">
-            {/* Search Input */}
             <div className="relative md:col-span-5">
               <RiSearchLine className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" size={20} />
               <input
@@ -110,7 +112,6 @@ export default function ShortCourses() {
               )}
             </div>
 
-            {/* Delivery Mode Filter */}
             <div className="md:col-span-3">
               <select
                 value={selectedMode}
@@ -123,7 +124,6 @@ export default function ShortCourses() {
               </select>
             </div>
 
-            {/* Sort Filter */}
             <div className="md:col-span-4">
               <select
                 value={sortBy}
@@ -138,7 +138,6 @@ export default function ShortCourses() {
             </div>
           </div>
 
-          {/* Category Tabs */}
           <div className="mt-6 flex flex-wrap gap-2 border-t border-gray-100 pt-5">
             {categoriesList.map((cat) => {
               const active = selectedCategory === cat
@@ -159,11 +158,10 @@ export default function ShortCourses() {
           </div>
         </div>
 
-        {/* Results Bar */}
         <div className="mt-8 flex flex-wrap items-center justify-between gap-4 border-b border-gray-200 pb-4">
           <div className="text-sm font-medium text-gray-600">
             Showing <strong className="text-brand-navy font-bold">{filteredCourses.length}</strong> of{' '}
-            <strong className="text-brand-navy font-bold">{allShortCourses.length}</strong> short courses
+            <strong className="text-brand-navy font-bold">{courses.length}</strong> short courses
             {selectedCategory !== 'All Courses' && (
               <span> in <span className="font-bold text-brand-red">{selectedCategory}</span></span>
             )}
@@ -179,7 +177,6 @@ export default function ShortCourses() {
           )}
         </div>
 
-        {/* Course Cards Grid */}
         {filteredCourses.length > 0 ? (
           <div className="mt-8 grid gap-8 sm:grid-cols-2 lg:grid-cols-3">
             {filteredCourses.map((c) => (
@@ -201,7 +198,6 @@ export default function ShortCourses() {
           </div>
         )}
 
-        {/* Quick Compare Callout */}
         <div className="mt-16 rounded-3xl bg-brand-navy p-8 text-white flex flex-col md:flex-row items-center justify-between gap-6">
           <div>
             <span className="rounded-full bg-brand-orange/20 border border-brand-orange px-3 py-1 text-xs font-bold uppercase tracking-wider text-brand-orange">
@@ -225,4 +221,3 @@ export default function ShortCourses() {
     </>
   )
 }
-
