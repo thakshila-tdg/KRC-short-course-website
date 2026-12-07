@@ -9,6 +9,7 @@ import { loginRateLimiter } from '../middleware/rateLimit.js'
 import { asyncHandler } from '../lib/asyncHandler.js'
 import { str } from '../lib/text.js'
 import { permissionsFor, isStaffRole } from '../config/permissions.js'
+import { sendPasswordResetEmail } from '../lib/mailer.js'
 
 const router = Router()
 
@@ -45,6 +46,7 @@ function publicUser(u) {
     email: u.email,
     phone: u.phone,
     nic: u.nic,
+    centre: u.centre || 'Nawala (Colombo)',
     preferredLanguage: u.preferred_language,
     role: u.role,
     title: u.title || '',
@@ -85,6 +87,7 @@ router.post('/register', asyncHandler(async (req, res) => {
       email,
       phone: str(body.phone),
       nic: str(body.nic),
+      centre: str(body.centre) || 'Nawala (Colombo)',
       password_hash: passwordHash,
       preferred_language: str(body.preferredLanguage) || 'English',
       role: 'student'
@@ -123,14 +126,13 @@ router.post('/login', loginRateLimiter, asyncHandler(async (req, res) => {
     return res.status(401).json({ success: false, message: 'Invalid email or password.' })
   }
 
-  // Lockout check
   if (user.lockout_until) {
     const lockoutTime = user.lockout_until.getTime()
     if (Date.now() < lockoutTime) {
       const remainingMinutes = Math.ceil((lockoutTime - Date.now()) / (60 * 1000))
       return res.status(429).json({
         success: false,
-        message: `Account is temporarily locked due to repeated failed logins. Please try again in ${remainingMinutes} minute(s).`
+        message: `Account temporarily locked due to too many failed login attempts. Try again in ${remainingMinutes} minute(s).`
       })
     }
     user.failed_login_attempts = 0
@@ -155,9 +157,6 @@ router.post('/login', loginRateLimiter, asyncHandler(async (req, res) => {
     })
   }
 
-  // Portal check: the staff login ("admin" or "staff") accepts instructor, admin and
-  // superadmin accounts; the student login accepts students only. The role itself always
-  // comes from the database, never from the request.
   if (expectedRole) {
     const wantsStaff = expectedRole === 'admin' || expectedRole === 'staff'
     if (wantsStaff && !isStaffRole(user.role)) {
@@ -206,6 +205,7 @@ router.get('/me', requireAuth, (req, res) => {
       email: u.email,
       phone: u.phone,
       nic: u.nic,
+      centre: u.centre || 'Nawala (Colombo)',
       preferredLanguage: u.preferred_language,
       role: u.role,
       title: u.title || '',
@@ -223,14 +223,16 @@ router.post('/forgot-password', asyncHandler(async (req, res) => {
     return res.status(400).json({ success: false, message: 'Email is required.' })
   }
 
-  // A token is always generated so the response looks the same whether or not the account exists.
   const token = crypto.randomBytes(32).toString('hex')
   const user = await User.findOne({ email })
 
   if (user) {
-    user.reset_token_hash = sha256(token) // only the hash is stored
-    user.reset_token_expiry = new Date(Date.now() + 60 * 60 * 1000) // 1 hour
+    user.reset_token_hash = sha256(token)
+    user.reset_token_expiry = new Date(Date.now() + 60 * 60 * 1000)
     await user.save()
+    if (typeof sendPasswordResetEmail === 'function') {
+      await sendPasswordResetEmail(user.email, token, user.full_name).catch(() => {})
+    }
     if (!config.isProd) {
       console.log(`[Password reset] Token for ${email}: ${token}`)
     }
@@ -240,7 +242,6 @@ router.post('/forgot-password', asyncHandler(async (req, res) => {
     success: true,
     message: 'If an account exists with this email, password reset instructions have been generated.'
   }
-  // Demo convenience only (see DEV_RESET_TOKEN_IN_RESPONSE in .env). Never enabled in production.
   if (config.allowResetTokenInResponse) response.resetToken = token
 
   res.json(response)
@@ -283,7 +284,7 @@ router.post('/reset-password', asyncHandler(async (req, res) => {
   })
 }))
 
-// 7. POST /api/auth/change-password (any signed-in user; clears the temporary-password flag)
+// 7. POST /api/auth/change-password
 router.post('/change-password', requireAuth, asyncHandler(async (req, res) => {
   const b = req.body || {}
   const currentPassword = typeof b.currentPassword === 'string' ? b.currentPassword : ''

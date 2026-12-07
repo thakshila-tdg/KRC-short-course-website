@@ -19,10 +19,15 @@ const applicationSchema = new mongoose.Schema(
     work_exp: { type: String, default: '' },
     payment_method: { type: String, default: 'boc_voucher' },
     voucher_ref: { type: String, default: '' },
+    // Limitation 1 Fix: Store uploaded deposit slip & default to Pending Verification
+    deposit_slip_url: { type: String, default: '' },
     amount: { type: String, default: '' },
-    status: { type: String, default: 'Verified' }
+    status: { type: String, enum: ['Pending Verification', 'Verified', 'Rejected'], default: 'Pending Verification' }
   },
-  { timestamps: { createdAt: 'created_at', updatedAt: false } }
+  { timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' } }
 )
+
+// Limitation 5 Fix: Block duplicate applications for the same NIC/Email and course
+applicationSchema.index({ nic: 1, course_slug: 1 }, { unique: true })
 
 export default mongoose.model('Application', applicationSchema)
