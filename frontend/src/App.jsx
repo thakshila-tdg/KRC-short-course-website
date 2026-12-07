@@ -1,167 +1,141 @@
-﻿import { Routes, Route, Navigate, useLocation } from 'react-router-dom'
+import { Routes, Route, Navigate } from 'react-router-dom'
 import Layout from './components/Layout'
-import AdminLayout from './components/admin/AdminLayout'
 import ScrollToTop from './components/ScrollToTop'
-import { useAuth } from './context/AuthContext'
-import { studentAreaDecision, staffAreaDecision } from './lib/permissions'
-
-// Public Pages
+import { ProtectedRoute, AdminRoute, RequirePermission } from './context/AuthContext'
 import Home from './pages/Home'
-import ShortCourses from './pages/ShortCourses'
 import Courses from './pages/Courses'
+import ShortCourses from './pages/ShortCourses'
 import CourseDetail from './pages/CourseDetail'
 import Compare from './pages/Compare'
 import Apply from './pages/Apply'
-import Fees from './pages/Fees'
-import HowOdlWorks from './pages/HowOdlWorks'
-import RegionalCentres from './pages/RegionalCentres'
-import Library from './pages/Library'
-import Resources from './pages/Resources'
+import Register from './pages/Register'
 import Student from './pages/Student'
-import StudentSupport from './pages/StudentSupport'
+import StudentPortal from './pages/StudentPortal'
 import Staff from './pages/Staff'
 import StaffProfile from './pages/StaffProfile'
 import About from './pages/About'
-import Leadership from './pages/Leadership'
-import Events from './pages/Events'
+import Contact from './pages/Contact'
 import News from './pages/News'
 import NewsArticle from './pages/NewsArticle'
+import Events from './pages/Events'
+import Resources from './pages/Resources'
+import Library from './pages/Library'
 import Careers from './pages/Careers'
-import Contact from './pages/Contact'
+import Login from './pages/Login'
+import ChangePassword from './pages/ChangePassword'
+import NotFound from './pages/NotFound'
+import Fees from './pages/Fees'
 import Privacy from './pages/Privacy'
 import Terms from './pages/Terms'
 import Rti from './pages/Rti'
-import NotFound from './pages/NotFound'
+import Leadership from './pages/Leadership'
+import HowOdlWorks from './pages/HowOdlWorks'
+import RegionalCentres from './pages/RegionalCentres'
+import StudentSupport from './pages/StudentSupport'
 
-// Auth & Student Portal
-import Register from './pages/Register'
-import ChangePassword from './pages/ChangePassword'
-import StudentPortal from './pages/StudentPortal'
-
-// Admin Portal Pages
+// Staff area (instructor, admin, super admin)
+import AdminLayout from './components/admin/AdminLayout'
 import AdminDashboard from './pages/admin/AdminDashboard'
 import AdminCourses from './pages/admin/AdminCourses'
 import AdminCourseStudents from './pages/admin/AdminCourseStudents'
-import AdminApplications from './pages/admin/AdminApplications'
-import AdminInquiries from './pages/admin/AdminInquiries'
-import AdminStaff from './pages/admin/AdminStaff'
 import AdminStudents from './pages/admin/AdminStudents'
 import AdminMaterials from './pages/admin/AdminMaterials'
 import AdminAnnouncements from './pages/admin/AdminAnnouncements'
 import AdminGrades from './pages/admin/AdminGrades'
 import AdminProfile from './pages/admin/AdminProfile'
-
-function ProtectedStudentRoute({ children }) {
-  const { user, loading } = useAuth()
-  const location = useLocation()
-
-  if (loading) {
-    return (
-      <div className="flex min-h-[60vh] items-center justify-center">
-        <div className="h-10 w-10 animate-spin rounded-full border-4 border-brand-orange border-t-transparent" />
-      </div>
-    )
-  }
-
-  const decision = studentAreaDecision(user)
-  if (decision === 'login') return <Navigate to="/login" state={{ from: location.pathname }} replace />
-  if (decision === 'change-password') return <Navigate to="/change-password" replace />
-  if (decision === 'admin-area') return <Navigate to="/admin/dashboard" replace />
-  return children
-}
-
-function ProtectedAdminRoute({ children }) {
-  const { user, loading } = useAuth()
-  const location = useLocation()
-
-  if (loading) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-100">
-        <div className="h-10 w-10 animate-spin rounded-full border-4 border-brand-orange border-t-transparent" />
-      </div>
-    )
-  }
-
-  const decision = staffAreaDecision(user)
-  if (decision === 'login') return <Navigate to="/login" state={{ from: location.pathname }} replace />
-  if (decision === 'change-password') return <Navigate to="/change-password" replace />
-  if (decision === 'denied') return <Navigate to="/student/portal" replace />
-  return children
-}
+import AdminStaff from './pages/admin/AdminStaff'
 
 export default function App() {
   return (
     <>
       <ScrollToTop />
       <Routes>
-        {/* Public & Student Routes */}
-        <Route element={<Layout />}>
-          <Route index element={<Home />} />
-          <Route path="short-courses" element={<ShortCourses />} />
-          <Route path="short-courses/:slug" element={<CourseDetail />} />
-          <Route path="courses" element={<Courses />} />
-          <Route path="courses/:slug" element={<CourseDetail />} />
-          <Route path="compare" element={<Compare />} />
-          <Route path="apply" element={<Apply />} />
-          <Route path="fees" element={<Fees />} />
-          <Route path="how-odl-works" element={<HowOdlWorks />} />
-          <Route path="regional-centres" element={<RegionalCentres />} />
-          <Route path="library" element={<Library />} />
-          <Route path="resources" element={<Resources />} />
-          <Route path="student" element={<Student />} />
-          <Route path="student-support" element={<StudentSupport />} />
-          <Route path="staff" element={<Staff />} />
-          <Route path="staff/:slug" element={<StaffProfile />} />
-          <Route path="about" element={<About />} />
-          <Route path="leadership" element={<Leadership />} />
-          <Route path="events" element={<Events />} />
-          <Route path="news" element={<News />} />
-          <Route path="news/:slug" element={<NewsArticle />} />
-          <Route path="careers" element={<Careers />} />
-          <Route path="contact" element={<Contact />} />
-          <Route path="privacy" element={<Privacy />} />
-          <Route path="terms" element={<Terms />} />
-          <Route path="rti" element={<Rti />} />
+        {/* Standalone Authentication screens */}
+        <Route path="login" element={<Login />} />
+        {/* One sign-in page for everyone; the old staff login address still works */}
+        <Route path="admin/login" element={<Navigate to="/login" replace />} />
+        <Route path="change-password" element={<ChangePassword />} />
+        <Route path="register" element={<Register />} />
 
-          {/* Auth Routes */}
-          <Route path="login" element={<Register />} />
-          <Route path="register" element={<Register />} />
-          <Route path="change-password" element={<ChangePassword />} />
-
-          {/* Student Portal */}
-          <Route
-            path="student/portal"
-            element={
-              <ProtectedStudentRoute>
-                <StudentPortal />
-              </ProtectedStudentRoute>
-            }
-          />
-
-          <Route path="*" element={<NotFound />} />
-        </Route>
-
-        {/* Staff & Admin Portal */}
+        {/* Dedicated Admin / Lecturer Area */}
         <Route
           path="admin"
           element={
-            <ProtectedAdminRoute>
+            <AdminRoute>
               <AdminLayout />
-            </ProtectedAdminRoute>
+            </AdminRoute>
           }
         >
           <Route index element={<Navigate to="/admin/dashboard" replace />} />
           <Route path="dashboard" element={<AdminDashboard />} />
-          <Route path="courses" element={<AdminCourses />} />
-          <Route path="courses/:slug/students" element={<AdminCourseStudents />} />
-          <Route path="applications" element={<AdminApplications />} />
-          <Route path="inquiries" element={<AdminInquiries />} />
-          <Route path="staff" element={<AdminStaff />} />
-          <Route path="students" element={<AdminStudents />} />
-          <Route path="materials" element={<AdminMaterials />} />
-          <Route path="announcements" element={<AdminAnnouncements />} />
-          <Route path="grades" element={<AdminGrades />} />
+          <Route path="courses" element={<RequirePermission permission="course:view"><AdminCourses /></RequirePermission>} />
+          <Route path="courses/:slug/students" element={<RequirePermission permission="student:view"><AdminCourseStudents /></RequirePermission>} />
+          <Route path="staff" element={<RequirePermission permission="staff:view"><AdminStaff /></RequirePermission>} />
+          <Route path="students" element={<RequirePermission permission="student:view"><AdminStudents /></RequirePermission>} />
+          <Route path="materials" element={<RequirePermission permission="material:manage"><AdminMaterials /></RequirePermission>} />
+          <Route path="announcements" element={<RequirePermission permission="announcement:manage"><AdminAnnouncements /></RequirePermission>} />
+          <Route path="grades" element={<RequirePermission permission="grade:manage"><AdminGrades /></RequirePermission>} />
           <Route path="profile" element={<AdminProfile />} />
+        </Route>
+
+        {/* Main Layout routes */}
+        <Route element={<Layout />}>
+          {/* Core Discovery Pages */}
+          <Route index element={<Home />} />
+          <Route path="courses" element={<Courses />} />
+          <Route path="short-courses" element={<ShortCourses />} />
+          <Route path="short-courses/:slug" element={<CourseDetail />} />
+          <Route path="compare" element={<Compare />} />
+          <Route path="apply" element={<Apply />} />
+
+          {/* Student Ecosystem */}
+          <Route path="student" element={<Student />} />
+          <Route path="student-support" element={<StudentSupport />} />
+          <Route path="student/support" element={<Navigate to="/student-support" replace />} />
+          <Route
+            path="student/portal"
+            element={
+              <ProtectedRoute>
+                <StudentPortal />
+              </ProtectedRoute>
+            }
+          />
+          <Route path="portal" element={<Navigate to="/student/portal" replace />} />
+          <Route path="student-portal" element={<Navigate to="/student/portal" replace />} />
+
+          {/* Faculty & Staff */}
+          <Route path="staff" element={<Staff />} />
+          <Route path="staff/:id" element={<StaffProfile />} />
+          <Route path="leadership" element={<Leadership />} />
+          <Route path="chancellor-leadership" element={<Navigate to="/leadership" replace />} />
+
+          {/* University Info & Operations */}
+          <Route path="about" element={<About />} />
+          <Route path="how-odl-works" element={<HowOdlWorks />} />
+          <Route path="odl" element={<Navigate to="/how-odl-works" replace />} />
+          <Route path="regional-centres" element={<RegionalCentres />} />
+          <Route path="regional-centers" element={<Navigate to="/regional-centres" replace />} />
+          <Route path="contact" element={<Contact />} />
+          <Route path="events" element={<Events />} />
+          <Route path="news" element={<News />} />
+          <Route path="news/:slug" element={<NewsArticle />} />
+          <Route path="resources" element={<Resources />} />
+          <Route path="library" element={<Library />} />
+          <Route path="careers" element={<Careers />} />
+          <Route path="fees" element={<Fees />} />
+
+          {/* Legal & Governance Pages */}
+          <Route path="privacy" element={<Privacy />} />
+          <Route path="privacy-policy" element={<Navigate to="/privacy" replace />} />
+          <Route path="privacy-statement" element={<Navigate to="/privacy" replace />} />
+          <Route path="privacy-cookies" element={<Navigate to="/privacy" replace />} />
+          <Route path="terms" element={<Terms />} />
+          <Route path="terms-of-use" element={<Navigate to="/terms" replace />} />
+          <Route path="rti" element={<Rti />} />
+          <Route path="right-to-information" element={<Navigate to="/rti" replace />} />
+
+          {/* 404 Fallback */}
+          <Route path="*" element={<NotFound />} />
         </Route>
       </Routes>
     </>
