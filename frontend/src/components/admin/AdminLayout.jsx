@@ -1,5 +1,5 @@
-import { useState, useEffect } from 'react'
-import { NavLink, Outlet, useNavigate } from 'react-router-dom'
+import { useState, useEffect, useRef } from 'react'
+import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom'
 import { useAuth } from '../../context/AuthContext'
 import {
   RiDashboardLine,
@@ -12,10 +12,9 @@ import {
   RiLogoutBoxRLine,
   RiMenuLine,
   RiCloseLine,
+  RiArrowRightSLine,
   RiShieldUserFill,
   RiTeamLine,
-  RiFileList3Line,
-  RiQuestionAnswerLine,
 } from 'react-icons/ri'
 import { roleLabel } from '../../lib/permissions'
 
@@ -23,8 +22,6 @@ import { roleLabel } from '../../lib/permissions'
 const navItems = [
   { to: '/admin/dashboard', label: 'Dashboard', icon: RiDashboardLine },
   { to: '/admin/courses', label: 'Manage Courses', instructorLabel: 'My Courses', icon: RiBookOpenLine, permission: 'course:view' },
-  { to: '/admin/applications', label: 'Applications & Deposits', icon: RiFileList3Line, permission: 'student:view' },
-  { to: '/admin/inquiries', label: 'Student Inquiries', icon: RiQuestionAnswerLine, permission: 'inquiry:view' },
   { to: '/admin/staff', label: 'Manage Staff', icon: RiTeamLine, permission: 'staff:view' },
   { to: '/admin/students', label: 'Students', icon: RiUserLine, permission: 'student:view' },
   { to: '/admin/materials', label: 'Learning Materials', icon: RiFileTextLine, permission: 'material:manage' },
