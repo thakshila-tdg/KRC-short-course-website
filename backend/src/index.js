@@ -1,4 +1,4 @@
-import express from 'express'
+﻿import express from 'express'
 import cors from 'cors'
 import helmet from 'helmet'
 import cookieParser from 'cookie-parser'
@@ -37,6 +37,7 @@ app.use(cors({
 }))
 
 app.use(express.json({ limit: '1mb' }))
+app.use('/uploads', express.static('uploads'))
 app.use(cookieParser())
 app.use('/api', apiRateLimiter)
 app.use(authenticate)
@@ -91,3 +92,4 @@ server.on('error', (err) => {
 })
 
 export default app
+

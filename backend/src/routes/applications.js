@@ -1,4 +1,4 @@
-import { Router } from 'express'
+﻿import { Router } from 'express'
 import Application from '../models/Application.js'
 import Course from '../models/Course.js'
 import Enrollment from '../models/Enrollment.js'
@@ -77,7 +77,9 @@ router.post('/', upload.single('depositSlip'), asyncHandler(async (req, res) => 
   const amount = str(b.amount) || (course && course.fee) || 'Rs. 20,000'
   const paymentMethod = str(b.paymentMethod) || 'boc_voucher'
   const userId = req.user ? req.user.id : null
-  const depositSlipUrl = req.file ? req.file.path : str(b.depositSlipUrl)
+  const depositSlipUrl = req.file
+    ? (req.file.path && req.file.path.startsWith('http') ? req.file.path : `/uploads/${req.file.filename}`)
+    : str(b.depositSlipUrl)
 
   let application
   try {
