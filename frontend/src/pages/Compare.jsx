@@ -10,16 +10,32 @@ import {
   RiArrowRightLine
 } from 'react-icons/ri'
 import { Hero, Breadcrumb, CtaBlock, Button } from '../components/ui'
-import { allShortCourses } from '../data/coursesData'
+import { useCourses } from '../hooks/useCourses'
 
 export default function Compare() {
-  const [course1Slug, setCourse1Slug] = useState(allShortCourses[0].slug)
-  const [course2Slug, setCourse2Slug] = useState(allShortCourses[1].slug)
-  const [course3Slug, setCourse3Slug] = useState(allShortCourses[2].slug)
+  // Courses come from the database; the compare table needs the full records (curriculum, eligibility)
+  const { courses, loading } = useCourses({ full: true })
 
-  const c1 = allShortCourses.find((c) => c.slug === course1Slug) || allShortCourses[0]
-  const c2 = allShortCourses.find((c) => c.slug === course2Slug) || allShortCourses[1]
-  const c3 = allShortCourses.find((c) => c.slug === course3Slug) || allShortCourses[2]
+  // The visitor's choices. Until they pick something, the first three courses are shown.
+  const [course1Slug, setCourse1Slug] = useState('')
+  const [course2Slug, setCourse2Slug] = useState('')
+  const [course3Slug, setCourse3Slug] = useState('')
+
+  if (courses.length === 0) {
+    return (
+      <section className="mx-auto max-w-[1280px] px-5 py-32 text-center" role="status" aria-live="polite">
+        <p className="text-sm font-semibold text-gray-600">
+          {loading ? 'Loading courses\u2026' : 'Courses could not be loaded. Please try again later.'}
+        </p>
+      </section>
+    )
+  }
+
+  const pick = (slug, index) =>
+    courses.find((c) => c.slug === slug) || courses[Math.min(index, courses.length - 1)]
+  const c1 = pick(course1Slug, 0)
+  const c2 = pick(course2Slug, 1)
+  const c3 = pick(course3Slug, 2)
 
   const compared = [c1, c2, c3]
 
@@ -43,9 +59,9 @@ export default function Compare() {
         {/* Course Selectors */}
         <div className="grid gap-6 md:grid-cols-3 mb-10">
           {[
-            { val: course1Slug, set: setCourse1Slug, label: 'Course 1' },
-            { val: course2Slug, set: setCourse2Slug, label: 'Course 2' },
-            { val: course3Slug, set: setCourse3Slug, label: 'Course 3' },
+            { val: c1.slug, set: setCourse1Slug, label: 'Course 1' },
+            { val: c2.slug, set: setCourse2Slug, label: 'Course 2' },
+            { val: c3.slug, set: setCourse3Slug, label: 'Course 3' },
           ].map((item, i) => (
             <div key={i} className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm">
               <label className="block text-xs font-bold uppercase tracking-wider text-brand-orange mb-2">
@@ -56,7 +72,7 @@ export default function Compare() {
                 onChange={(e) => item.set(e.target.value)}
                 className="w-full rounded-xl border border-gray-300 p-2.5 text-xs font-medium text-gray-800 outline-none focus:border-brand-navy"
               >
-                {allShortCourses.map((c) => (
+                {courses.map((c) => (
                   <option key={c.slug} value={c.slug}>
                     {c.title}
                   </option>
@@ -143,7 +159,7 @@ export default function Compare() {
                 <td className="p-5 font-bold text-gray-700 bg-gray-50">Admission Criteria</td>
                 {compared.map((c, i) => (
                   <td key={i} className="p-5 text-gray-600 space-y-1">
-                    {c.eligibility.slice(0, 2).map((e, idx) => (
+                    {(c.eligibility || []).slice(0, 2).map((e, idx) => (
                       <p key={idx}>• {e}</p>
                     ))}
                   </td>
@@ -154,7 +170,7 @@ export default function Compare() {
                 <td className="p-5 font-bold text-gray-700 bg-gray-50">Syllabus Outline</td>
                 {compared.map((c, i) => (
                   <td key={i} className="p-5 text-gray-600 space-y-1">
-                    {c.curriculum.slice(0, 3).map((m, idx) => (
+                    {(c.curriculum || []).slice(0, 3).map((m, idx) => (
                       <p key={idx}>✓ {m}</p>
                     ))}
                   </td>

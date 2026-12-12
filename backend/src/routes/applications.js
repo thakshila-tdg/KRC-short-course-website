@@ -72,9 +72,16 @@ router.post('/', upload.single('depositSlip'), asyncHandler(async (req, res) => 
     })
   }
 
+  // The course title and fee always come from the database, never from the browser.
   const course = await Course.findOne({ slug: courseSlug }).lean()
-  const courseTitle = str(b.courseTitle) || (course && course.title) || 'Short Course'
-  const amount = str(b.amount) || (course && course.fee) || 'Rs. 20,000'
+  if (!course) {
+    return res.status(404).json({
+      success: false,
+      message: 'The selected course was not found. Please choose a course from the catalogue.'
+    })
+  }
+  const courseTitle = course.title
+  const amount = course.fee || 'Rs. 20,000'
   const paymentMethod = str(b.paymentMethod) || 'boc_voucher'
   const userId = req.user ? req.user.id : null
   const depositSlipUrl = req.file
