@@ -10,12 +10,18 @@ import {
 } from 'react-icons/ri'
 import { Hero, SectionHeader, CtaBlock, Breadcrumb, Button } from '../components/ui'
 import { instructors, leadership, faqs } from '../data/site'
+import { useStaff } from '../hooks/useStaff'
+
+const initials = (name = '') =>
+  name.split(' ').filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase()
 
 const filters = ['All staff', 'Department heads', 'Instructors']
 
 export default function Staff() {
   const [filter, setFilter] = useState('All staff')
   const [q, setQ] = useState('')
+  // Instructors registered in the system with a public profile (database)
+  const { staff: platformStaff } = useStaff()
 
   const list = instructors.filter((p) => {
     const matchesFilter = filter === 'All staff' || p.role === filter
@@ -205,6 +211,69 @@ export default function Staff() {
           )}
         </div>
       </section>
+
+      {/* Instructors registered on the portal (loaded from the database) */}
+      {platformStaff.length > 0 && (
+        <section id="platform-instructors" className="border-t border-gray-200 py-16">
+          <div className="mx-auto max-w-[1280px] px-5">
+            <SectionHeader
+              title="Instructors Teaching Short Courses"
+              sub="Instructors currently registered on the Short Courses portal and the courses they teach."
+            />
+            <div className="grid gap-8 sm:grid-cols-2 lg:grid-cols-3">
+              {platformStaff.map((p) => (
+                <div
+                  key={p.id}
+                  className="flex flex-col justify-between rounded-3xl border border-gray-200 bg-white p-6 shadow-sm transition hover:shadow-lg"
+                >
+                  <div>
+                    <div className="flex items-center gap-4">
+                      {p.photo_url ? (
+                        <img src={p.photo_url} alt={p.full_name} className="h-16 w-16 rounded-full object-cover" />
+                      ) : (
+                        <div
+                          aria-hidden="true"
+                          className="flex h-16 w-16 items-center justify-center rounded-full bg-brand-navy text-lg font-bold text-white"
+                        >
+                          {initials(p.full_name)}
+                        </div>
+                      )}
+                      <div>
+                        <h3 className="text-lg font-bold text-brand-navy">
+                          {p.title ? `${p.title} ` : ''}{p.full_name}
+                        </h3>
+                        <p className="text-xs font-semibold text-brand-red">{p.department || 'Short Courses Instructor'}</p>
+                      </div>
+                    </div>
+                    {p.qualifications && (
+                      <p className="mt-4 text-xs font-medium text-gray-600">{p.qualifications}</p>
+                    )}
+                    {p.bio && <p className="mt-2 line-clamp-4 text-xs text-gray-500">{p.bio}</p>}
+                  </div>
+
+                  {p.courses.length > 0 && (
+                    <div className="mt-5 border-t border-gray-100 pt-4">
+                      <p className="text-[11px] font-bold uppercase tracking-wider text-brand-orange">Teaches</p>
+                      <ul className="mt-2 space-y-1">
+                        {p.courses.map((c) => (
+                          <li key={c.slug}>
+                            <Link
+                              to={`/short-courses/${c.slug}`}
+                              className="text-xs font-semibold text-brand-navy transition hover:text-brand-orange"
+                            >
+                              {c.title}
+                            </Link>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
 
       {/* Frequently Asked Questions */}
       <section className="mx-auto max-w-[960px] px-5 py-20">

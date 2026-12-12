@@ -79,6 +79,32 @@ await check('GET /courses/unknown returns 404', async () => {
   expect(status === 404, `status ${status}`)
 })
 
+await check('GET /courses list is a lightweight summary', async () => {
+  const { status, data } = await call('GET', '/courses')
+  expect(status === 200, `status ${status}`)
+  const c = data.courses[0]
+  expect(c.title && c.fee && c.slug, 'summary fields missing')
+  expect(c.curriculum === undefined && c.overview === undefined, 'list should not include long text')
+})
+
+await check('GET /courses?view=full returns every field', async () => {
+  const { status, data } = await call('GET', '/courses?view=full&limit=1')
+  expect(status === 200 && data.courses.length === 1, `status ${status}`)
+  expect(Array.isArray(data.courses[0].curriculum), 'full view should include the curriculum')
+})
+
+await check('GET /courses?featured=true returns featured courses only', async () => {
+  const { status, data } = await call('GET', '/courses?featured=true')
+  expect(status === 200, `status ${status}`)
+  expect(data.courses.every((c) => c.featured === true), 'a non-featured course was returned')
+})
+
+await check('GET /courses/meta returns categories and modes', async () => {
+  const { status, data } = await call('GET', '/courses/meta')
+  expect(status === 200, `status ${status}`)
+  expect(data.categories.length > 0 && data.modes.length > 0, 'meta lists are empty (run: npm run seed)')
+})
+
 await check('Super admin login works and returns permissions', async () => {
   const { status, data } = await call('POST', '/auth/login', {
     body: { email: process.env.SEED_SUPERADMIN_EMAIL, password: process.env.SEED_SUPERADMIN_PASSWORD, expectedRole: 'admin' }

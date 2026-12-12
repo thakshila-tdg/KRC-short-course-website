@@ -21,7 +21,11 @@ export async function api(path, { method = 'GET', body, token } = {}) {
     body: body ? JSON.stringify(body) : undefined,
   })
   const data = await res.json().catch(() => null)
-  if (!res.ok) throw new Error(data?.message || `Request failed (${res.status})`)
+  if (!res.ok) {
+    const err = new Error(data?.message || `Request failed (${res.status})`)
+    err.status = res.status // lets pages tell "not found" (404) apart from "server unreachable"
+    throw err
+  }
   return data
 }
 
