@@ -6,7 +6,7 @@ import {
   RiArrowRightLine
 } from 'react-icons/ri'
 import { Hero, Breadcrumb, Button, CtaBlock } from '../components/ui'
-import { allShortCourses } from '../data/coursesData'
+import { useCourses } from '../hooks/useCourses'
 import { regionalCentres } from '../data/site'
 import { useAuth } from '../context/AuthContext'
 import { api } from '../lib/api'
@@ -14,10 +14,12 @@ import { api } from '../lib/api'
 export default function Apply() {
   const { user } = useAuth() || {}
   const [searchParams] = useSearchParams()
-  const initialCourseSlug = searchParams.get('course') || allShortCourses[0].slug
+  // Courses (title, fee, faculty, duration) come from the database
+  const { courses, loading } = useCourses()
 
-  const [selectedSlug, setSelectedSlug] = useState(initialCourseSlug)
-  const selectedCourse = allShortCourses.find((c) => c.slug === selectedSlug) || allShortCourses[0]
+  const [selectedSlug, setSelectedSlug] = useState(searchParams.get('course') || '')
+  // The chosen course, or the first one until the applicant picks something
+  const selectedCourse = courses.find((c) => c.slug === selectedSlug) || courses[0]
 
   const [formData, setFormData] = useState({
     fullName: '',
@@ -64,9 +66,7 @@ export default function Apply() {
       const res = await api('/applications', {
         method: 'POST',
         body: {
-          courseSlug: selectedSlug,
-          courseTitle: selectedCourse.title,
-          amount: selectedCourse.fee,
+          courseSlug: selectedCourse.slug, // the server takes the title and fee from the database
           ...formData
         }
       })
@@ -78,6 +78,16 @@ export default function Apply() {
     } finally {
       setSubmitting(false)
     }
+  }
+
+  if (!selectedCourse) {
+    return (
+      <section className="mx-auto max-w-[1000px] px-5 py-32 text-center" role="status" aria-live="polite">
+        <p className="text-sm font-semibold text-gray-600">
+          {loading ? 'Loading the application form\u2026' : 'The course list could not be loaded. Please try again later.'}
+        </p>
+      </section>
+    )
   }
 
   return (
@@ -177,11 +187,11 @@ export default function Apply() {
                   </label>
                   <select
                     id="selectedSlug"
-                    value={selectedSlug}
+                    value={selectedCourse.slug}
                     onChange={(e) => setSelectedSlug(e.target.value)}
                     className="w-full rounded-xl border border-gray-300 p-3 text-xs font-semibold text-brand-navy outline-none focus:border-brand-navy"
                   >
-                    {allShortCourses.map((c) => (
+                    {courses.map((c) => (
                       <option key={c.slug} value={c.slug}>
                         {c.title} ({c.fee})
                       </option>

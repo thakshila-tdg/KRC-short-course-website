@@ -9,13 +9,14 @@ import {
 } from 'react-icons/ri'
 import { Hero, Breadcrumb, Button, CtaBlock } from '../components/ui'
 import { instructors } from '../data/site'
-import { allShortCourses } from '../data/coursesData'
+import { useCourses } from '../hooks/useCourses'
 
 export default function StaffProfile() {
   const { id } = useParams()
   const instructor = instructors.find((i) => i.id === id) || instructors[0]
 
-  const assignedCourses = allShortCourses
+  const { courses } = useCourses()
+  const assignedCourses = courses
     .filter((c) => c.faculty === instructor.faculty)
     .slice(0, 3)
 

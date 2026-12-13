@@ -33,7 +33,7 @@ import {
   regionalCentres,
   leadership
 } from '../data/site'
-import { allShortCourses } from '../data/coursesData'
+import { useCourses } from '../hooks/useCourses'
 
 const stats = [
   { icon: RiBankFill, value: 'State University', label: 'Chartered under Act No. 16 of 1978' },
@@ -70,8 +70,9 @@ const steps = [
 ]
 
 export default function Home() {
-  // Top 6 featured courses
-  const featuredCourses = allShortCourses.filter((c) => c.featured).slice(0, 6)
+  // Top 6 featured courses (from the database)
+  const { courses } = useCourses()
+  const featuredCourses = courses.filter((c) => c.featured).slice(0, 6)
 
   return (
     <>
