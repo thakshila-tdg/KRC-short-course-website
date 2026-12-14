@@ -11,7 +11,7 @@ import {
   RiArrowRightLine
 } from 'react-icons/ri'
 import { Hero, CourseCard, Breadcrumb, CtaBlock } from '../components/ui'
-import { allShortCourses, categoriesList, deliveryModes } from '../data/coursesData'
+import { useCourses, useCourseMeta } from '../hooks/useCourses'
 
 export default function ShortCourses() {
   const [searchParams, setSearchParams] = useSearchParams()
@@ -23,9 +23,15 @@ export default function ShortCourses() {
   const [selectedMode, setSelectedMode] = useState('All Modes')
   const [sortBy, setSortBy] = useState('default')
 
+  // Courses, categories and delivery modes all come from the database
+  const { courses, loading } = useCourses()
+  const { meta } = useCourseMeta()
+  const categoriesList = ['All Courses', ...(meta ? meta.categories : [])]
+  const deliveryModes = ['All Modes', ...(meta ? meta.modes : [])]
+
   // Filter and sort courses
   const filteredCourses = useMemo(() => {
-    return allShortCourses.filter((course) => {
+    return courses.filter((course) => {
       // Category filter
       const matchesCategory =
         selectedCategory === 'All Courses' ||
@@ -49,9 +55,9 @@ export default function ShortCourses() {
       if (sortBy === 'fee-low') return (a.feeNum || 0) - (b.feeNum || 0)
       if (sortBy === 'fee-high') return (b.feeNum || 0) - (a.feeNum || 0)
       if (sortBy === 'title') return a.title.localeCompare(b.title)
-      return a.id - b.id
+      return (a.order ?? a.id) - (b.order ?? b.id)
     })
-  }, [search, selectedCategory, selectedMode, sortBy])
+  }, [courses, search, selectedCategory, selectedMode, sortBy])
 
   const handleCategoryClick = (cat) => {
     setSelectedCategory(cat)
@@ -163,7 +169,7 @@ export default function ShortCourses() {
         <div className="mt-8 flex flex-wrap items-center justify-between gap-4 border-b border-gray-200 pb-4">
           <div className="text-sm font-medium text-gray-600">
             Showing <strong className="text-brand-navy font-bold">{filteredCourses.length}</strong> of{' '}
-            <strong className="text-brand-navy font-bold">{allShortCourses.length}</strong> short courses
+            <strong className="text-brand-navy font-bold">{courses.length}</strong> short courses
             {selectedCategory !== 'All Courses' && (
               <span> in <span className="font-bold text-brand-red">{selectedCategory}</span></span>
             )}
@@ -180,7 +186,11 @@ export default function ShortCourses() {
         </div>
 
         {/* Course Cards Grid */}
-        {filteredCourses.length > 0 ? (
+        {loading ? (
+          <div className="my-16 text-center" role="status" aria-live="polite">
+            <p className="text-sm font-semibold text-gray-600">Loading courses&hellip;</p>
+          </div>
+        ) : filteredCourses.length > 0 ? (
           <div className="mt-8 grid gap-8 sm:grid-cols-2 lg:grid-cols-3">
             {filteredCourses.map((c) => (
               <CourseCard key={c.slug} course={c} />

@@ -46,6 +46,12 @@ function load(key, path, pick, fallback) {
   return p
 }
 
+// Forget everything that was loaded, so the next page asks the server again.
+// The admin course screen calls this after a course is created, edited, deleted or assigned.
+export function invalidateCourses() {
+  cache.clear()
+}
+
 // ------------------------------------------------------------------ list of courses
 export function useCourses({ full = false } = {}) {
   const key = full ? 'list:full' : 'list'
