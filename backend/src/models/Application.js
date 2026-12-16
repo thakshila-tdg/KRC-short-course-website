@@ -22,7 +22,10 @@ const applicationSchema = new mongoose.Schema(
     // Limitation 1 Fix: Store uploaded deposit slip & default to Pending Verification
     deposit_slip_url: { type: String, default: '' },
     amount: { type: String, default: '' },
-    status: { type: String, enum: ['Pending Verification', 'Verified', 'Rejected'], default: 'Pending Verification' }
+    status: { type: String, enum: ['Pending Verification', 'Verified', 'Rejected'], default: 'Pending Verification' },
+    // Set when an admin verifies or rejects the deposit
+    reviewed_by: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+    reviewed_at: { type: Date, default: null }
   },
   { timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' } }
 )
