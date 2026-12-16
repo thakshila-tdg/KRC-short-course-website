@@ -16,6 +16,7 @@ import Enrollment from '../models/Enrollment.js'
 import Material from '../models/Material.js'
 import Announcement from '../models/Announcement.js'
 import Grade from '../models/Grade.js'
+import Application from '../models/Application.js'
 import { requireAuth, requireStaff, requirePermission } from '../middleware/auth.js'
 import { hasPermission } from '../config/permissions.js'
 import { asyncHandler } from '../lib/asyncHandler.js'
@@ -23,6 +24,7 @@ import { serialize, serializeMany, serializeCourse } from '../lib/serialize.js'
 import { str, toList } from '../lib/text.js'
 import { getScope, enrollmentFilterFor, ownsCourse, nameInScope } from '../lib/scope.js'
 import { profileFields, PROFILE_SELECT } from '../lib/profile.js'
+import { reviewApplication, REVIEW_STATUSES, APPLICATION_STATUSES } from '../lib/applicationReview.js'
 import staffRoutes from './adminStaff.js'
 
 const router = Router()
@@ -522,6 +524,40 @@ router.delete('/grades/:id', requirePermission('grade:manage'), asyncHandler(asy
 
   await Grade.deleteOne({ _id: req.params.id })
   res.json({ success: true, message: 'Grade deleted.' })
+}))
+
+/* 6b. APPLICATIONS AND DEPOSIT VERIFICATION (admin and super admin) */
+
+// GET /api/admin/applications  (optional ?status=Pending Verification | Verified | Rejected)
+router.get('/applications', requirePermission('application:view'), asyncHandler(async (req, res) => {
+  const filter = {}
+  if (typeof req.query.status === 'string' && APPLICATION_STATUSES.includes(req.query.status)) {
+    filter.status = req.query.status
+  }
+  const rows = await Application.find(filter).sort({ _id: -1 }).lean()
+  res.json({ success: true, total: rows.length, applications: serializeMany(rows) })
+}))
+
+// PATCH /api/admin/applications/:id/verify   body: { status: 'Verified' | 'Rejected' }
+router.patch('/applications/:id/verify', requirePermission('application:verify'), asyncHandler(async (req, res) => {
+  if (!isId(req.params.id)) return notFound(res, 'Application')
+
+  const status = str(req.body && req.body.status)
+  if (!REVIEW_STATUSES.includes(status)) {
+    return res.status(400).json({ success: false, message: 'Status must be Verified or Rejected.' })
+  }
+
+  const application = await Application.findById(req.params.id)
+  if (!application) return notFound(res, 'Application')
+
+  const result = await reviewApplication(application, status, req.user.id)
+  res.json({
+    success: true,
+    message: `Application ${application.app_ref} marked as ${status}.`,
+    application: serialize(result.application),
+    paymentStatus: result.payment ? result.payment.status : null,
+    enrollmentStatus: result.enrollment ? result.enrollment.status : null
+  })
 }))
 
 /* 7. MY PROFILE (every staff role) */

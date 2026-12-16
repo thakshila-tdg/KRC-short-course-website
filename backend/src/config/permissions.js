@@ -31,6 +31,9 @@ const ADMIN_PERMISSIONS = [
   'course:edit_details', // title, category, faculty, fee, mode ...
   'course:assign_instructors',
   'inquiry:view',
+  'inquiry:manage', // answer and resolve inquiries
+  'application:view', // see applications and deposit slips
+  'application:verify', // verify or reject a bank deposit
   'staff:view',
   'staff:create_instructor',
   'staff:update_instructor',

@@ -44,6 +44,8 @@ import AdminAnnouncements from './pages/admin/AdminAnnouncements'
 import AdminGrades from './pages/admin/AdminGrades'
 import AdminProfile from './pages/admin/AdminProfile'
 import AdminStaff from './pages/admin/AdminStaff'
+import AdminApplications from './pages/admin/AdminApplications'
+import AdminInquiries from './pages/admin/AdminInquiries'
 
 export default function App() {
   return (
@@ -75,6 +77,8 @@ export default function App() {
           <Route path="materials" element={<RequirePermission permission="material:manage"><AdminMaterials /></RequirePermission>} />
           <Route path="announcements" element={<RequirePermission permission="announcement:manage"><AdminAnnouncements /></RequirePermission>} />
           <Route path="grades" element={<RequirePermission permission="grade:manage"><AdminGrades /></RequirePermission>} />
+          <Route path="applications" element={<RequirePermission permission="application:view"><AdminApplications /></RequirePermission>} />
+          <Route path="inquiries" element={<RequirePermission permission="inquiry:view"><AdminInquiries /></RequirePermission>} />
           <Route path="profile" element={<AdminProfile />} />
         </Route>
 

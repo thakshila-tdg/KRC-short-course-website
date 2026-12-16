@@ -209,6 +209,61 @@ if (instructorLogin) {
   })
 }
 
+await check('Admin lists applications; a student cannot (403)', async () => {
+  const asAdmin = await call('GET', '/admin/applications', { token: adminToken })
+  expect(asAdmin.status === 200 && Array.isArray(asAdmin.data.applications), `admin status ${asAdmin.status}`)
+  const asStudent = await call('GET', '/admin/applications', { token: studentToken })
+  expect(asStudent.status === 403, `student status ${asStudent.status}`)
+})
+
+await check('Deposit verification: apply, verify, reject, bad input refused', async () => {
+  const stamp = Date.now()
+  const course = await call('GET', '/courses?limit=1')
+  const slug = course.data.courses[0].slug
+  const applied = await call('POST', '/applications', {
+    body: {
+      courseSlug: slug, fullName: 'Smoke Test Applicant', nic: `SMOKE${stamp}`,
+      email: `smoke-app-${stamp}@example.com`, phone: '0771234567', centre: 'Kandy'
+    }
+  })
+  expect(applied.status === 201, `apply status ${applied.status}`)
+
+  const list = await call('GET', '/admin/applications', { token: adminToken })
+  const mine = list.data.applications.find((a) => a.app_ref === applied.data.appRef)
+  expect(mine && mine.status === 'Pending Verification', 'new application should be Pending Verification')
+
+  const bad = await call('PATCH', `/admin/applications/${mine.id}/verify`, { token: adminToken, body: { status: 'Maybe' } })
+  expect(bad.status === 400, `invalid status gave ${bad.status}`)
+  const missing = await call('PATCH', '/admin/applications/000000000000000000000000/verify', { token: adminToken, body: { status: 'Verified' } })
+  expect(missing.status === 404, `unknown id gave ${missing.status}`)
+  const asStudent = await call('PATCH', `/admin/applications/${mine.id}/verify`, { token: studentToken, body: { status: 'Verified' } })
+  expect(asStudent.status === 403, `student verify gave ${asStudent.status}`)
+
+  const ok = await call('PATCH', `/admin/applications/${mine.id}/verify`, { token: adminToken, body: { status: 'Verified' } })
+  expect(ok.status === 200 && ok.data.application.status === 'Verified', `verify status ${ok.status}`)
+  const back = await call('PATCH', `/admin/applications/${mine.id}/verify`, { token: adminToken, body: { status: 'Rejected' } })
+  expect(back.status === 200 && back.data.application.status === 'Rejected', `reject status ${back.status}`)
+})
+
+await check('Inquiries: admin resolves with a reply; a student cannot (403)', async () => {
+  const stamp = Date.now()
+  const made = await call('POST', '/inquiries', {
+    body: { fullName: 'Smoke Test', email: `smoke-inq-${stamp}@example.com`, message: 'Smoke test inquiry' }
+  })
+  expect(made.status === 201, `create status ${made.status}`)
+  const list = await call('GET', '/inquiries', { token: adminToken })
+  const mine = list.data.inquiries.find((i) => i.ticket_ref === made.data.ticketRef)
+  expect(mine && mine.status === 'Open', 'new inquiry should be Open')
+
+  const asStudent = await call('PATCH', `/inquiries/${mine.id}`, { token: studentToken, body: { status: 'Resolved' } })
+  expect(asStudent.status === 403, `student patch gave ${asStudent.status}`)
+  const bad = await call('PATCH', `/inquiries/${mine.id}`, { token: adminToken, body: { status: 'Done' } })
+  expect(bad.status === 400, `invalid status gave ${bad.status}`)
+
+  const ok = await call('PATCH', `/inquiries/${mine.id}`, { token: adminToken, body: { status: 'Resolved', adminReply: 'Handled by smoke test.' } })
+  expect(ok.status === 200 && ok.data.inquiry.status === 'Resolved' && ok.data.inquiry.admin_reply === 'Handled by smoke test.', `resolve status ${ok.status}`)
+})
+
 await check('Super admin can create and remove an instructor (temporary password flow)', async () => {
   const email = `smoke-${Date.now()}@example.com`
   const created = await call('POST', '/admin/staff', {

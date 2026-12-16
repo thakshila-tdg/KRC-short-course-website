@@ -6,12 +6,14 @@ export default function AdminInquiries() {
   const [inquiries, setInquiries] = useState([])
   const [replies, setReplies] = useState({})
   const [loading, setLoading] = useState(true)
+  const [notice, setNotice] = useState(null) // { type: 'ok' | 'error', text }
 
   const loadInquiries = () => {
     api('/inquiries')
       .then((res) => {
         if (res?.inquiries) setInquiries(res.inquiries)
       })
+      .catch((e) => setNotice({ type: 'error', text: e.message }))
       .finally(() => setLoading(false))
   }
 
@@ -20,14 +22,20 @@ export default function AdminInquiries() {
   }, [])
 
   const handleResolve = async (id) => {
-    await api(`/inquiries/${id}`, {
-      method: 'PATCH',
-      body: {
-        status: 'Resolved',
-        adminReply: replies[id] || 'Resolved by OUSL Admissions Office.'
-      }
-    })
-    loadInquiries()
+    setNotice(null)
+    try {
+      const res = await api(`/inquiries/${id}`, {
+        method: 'PATCH',
+        body: {
+          status: 'Resolved',
+          adminReply: replies[id] || 'Resolved by OUSL Admissions Office.'
+        }
+      })
+      setNotice({ type: 'ok', text: res.message })
+      loadInquiries()
+    } catch (e) {
+      setNotice({ type: 'error', text: e.message })
+    }
   }
 
   if (loading) return <div className="p-6 text-sm text-gray-500">Loading inquiries...</div>
@@ -40,6 +48,17 @@ export default function AdminInquiries() {
           Respond to course inquiries, regional centre requests, and admissions questions.
         </p>
       </div>
+
+      {notice && (
+        <div
+          role="status"
+          className={`rounded-xl px-4 py-3 text-xs font-semibold ${
+            notice.type === 'ok' ? 'bg-emerald-50 text-emerald-800' : 'bg-red-50 text-red-800'
+          }`}
+        >
+          {notice.text}
+        </div>
+      )}
 
       <div className="space-y-4">
         {inquiries.map((inq) => (
