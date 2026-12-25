@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react'
 import { api } from '../../lib/api'
+import { MATERIAL_RULES, checkUpload, formatSize, fileHref, isDownloadable } from '../../lib/files'
 import {
   RiFileTextLine, RiAddLine, RiPencilLine, RiDeleteBinLine,
   RiCloseLine, RiCheckLine, RiDownload2Line
@@ -15,6 +16,8 @@ export default function AdminMaterials() {
   const [form, setForm] = useState({ courseTitleOrSlug: '', name: '', size: '2.5 MB', filePath: '' })
   const [saving, setSaving] = useState(false)
   const [msg, setMsg] = useState('')
+  const [file, setFile] = useState(null) // the file chosen in the form (optional)
+  const [fileError, setFileError] = useState('')
 
   const loadData = () => {
     setLoading(true)
@@ -38,6 +41,8 @@ export default function AdminMaterials() {
     })
     setModal('add')
     setMsg('')
+    setFile(null)
+    setFileError('')
   }
 
   const openEdit = (m) => {
@@ -50,6 +55,8 @@ export default function AdminMaterials() {
     })
     setModal('edit')
     setMsg('')
+    setFile(null)
+    setFileError('')
   }
 
   const openDelete = (m) => {
@@ -63,15 +70,40 @@ export default function AdminMaterials() {
     setSelected(null)
   }
 
+  const handleFileChange = (e) => {
+    const chosen = e.target.files && e.target.files[0]
+    setFileError('')
+    if (!chosen) {
+      setFile(null)
+      return
+    }
+    const problem = checkUpload(chosen, MATERIAL_RULES)
+    if (problem) {
+      setFile(null)
+      setFileError(problem)
+      e.target.value = ''
+      return
+    }
+    setFile(chosen)
+    setForm((f) => ({ ...f, size: formatSize(chosen.size) }))
+  }
+
   const handleSave = async (e) => {
     e.preventDefault()
     setSaving(true)
     setMsg('')
     try {
+      // A chosen file is sent as a form; without a file the fields go as plain JSON (link only)
+      let body = form
+      if (file) {
+        body = new FormData()
+        Object.entries(form).forEach(([key, value]) => body.append(key, value ?? ''))
+        body.append('file', file)
+      }
       if (modal === 'add') {
-        await api('/admin/materials', { method: 'POST', body: form })
+        await api('/admin/materials', { method: 'POST', body })
       } else {
-        await api(`/admin/materials/${selected.id}`, { method: 'PUT', body: form })
+        await api(`/admin/materials/${selected.id}`, { method: 'PUT', body })
       }
       loadData()
       closeModal()
@@ -132,7 +164,18 @@ export default function AdminMaterials() {
                 <tr key={m.id} className="hover:bg-gray-50 transition">
                   <td className="py-3 px-4">
                     <p className="font-bold text-brand-navy">{m.name}</p>
-                    <p className="text-[10px] text-gray-400 font-mono">{m.file_path || 'Direct link/file'}</p>
+                    {isDownloadable(m.file_path) ? (
+                      <a
+                        href={fileHref(m.file_path)}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-[10px] font-semibold text-blue-600 hover:underline"
+                      >
+                        Open file
+                      </a>
+                    ) : (
+                      <p className="text-[10px] text-gray-400 font-mono">{m.file_path || 'Direct link/file'}</p>
+                    )}
                   </td>
                   <td className="py-3 px-4 text-gray-600 font-semibold">{m.course_title}</td>
                   <td className="py-3 px-4 text-gray-500">{m.size}</td>
@@ -197,7 +240,33 @@ export default function AdminMaterials() {
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1">File Size or Type</label>
+              <label htmlFor="materialFile" className="block text-xs font-semibold text-gray-700 mb-1">
+                Upload a file (PDF, Word, PowerPoint, Excel, image, text or ZIP, up to 15 MB)
+              </label>
+              <input
+                id="materialFile"
+                type="file"
+                accept={MATERIAL_RULES.exts.join(',')}
+                onChange={handleFileChange}
+                className="block w-full text-xs text-gray-600 file:mr-3 file:rounded-lg file:border-0 file:bg-brand-navy file:px-3 file:py-2 file:text-xs file:font-bold file:text-white"
+              />
+              {fileError && <p className="mt-1 text-xs font-semibold text-red-600">{fileError}</p>}
+              {file && !fileError && (
+                <p className="mt-1 text-xs text-gray-500">Selected: {file.name} ({formatSize(file.size)})</p>
+              )}
+              {modal === 'edit' && selected && isDownloadable(selected.file_path) && !file && (
+                <p className="mt-1 text-xs text-gray-500">
+                  Current file:{' '}
+                  <a href={fileHref(selected.file_path)} target="_blank" rel="noreferrer" className="font-semibold text-blue-600 hover:underline">
+                    open it
+                  </a>
+                  . Choose a new file to replace it.
+                </p>
+              )}
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-gray-700 mb-1">File Size (filled in automatically for uploads)</label>
               <input
                 type="text"
                 value={form.size}
@@ -208,7 +277,7 @@ export default function AdminMaterials() {
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1">File Path or Download URL</label>
+              <label className="block text-xs font-semibold text-gray-700 mb-1">Or a download link (used only when no file is uploaded)</label>
               <input
                 type="text"
                 value={form.filePath}

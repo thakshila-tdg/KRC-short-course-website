@@ -11,14 +11,17 @@ export async function api(path, { method = 'GET', body, token } = {}) {
     }
   }
 
+  // A FormData body (file upload) must be sent as is: the browser adds its own Content-Type
+  const isForm = typeof FormData !== 'undefined' && body instanceof FormData
+
   const res = await fetch(BASE + path, {
     method,
     headers: {
-      'Content-Type': 'application/json',
+      ...(!isForm && { 'Content-Type': 'application/json' }),
       ...(authToken && { Authorization: `Bearer ${authToken}` }),
     },
     credentials: 'include',
-    body: body ? JSON.stringify(body) : undefined,
+    body: body ? (isForm ? body : JSON.stringify(body)) : undefined,
   })
   const data = await res.json().catch(() => null)
   if (!res.ok) {
