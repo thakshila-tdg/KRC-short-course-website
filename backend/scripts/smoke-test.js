@@ -226,16 +226,15 @@ await check('Admin lists applications; a student cannot (403)', async () => {
   expect(asStudent.status === 403, `student status ${asStudent.status}`)
 })
 
-await check('Deposit verification: apply, verify, reject, bad input refused', async () => {
+await check('Deposit verification: apply, verify, reject, apply again, bad input refused', async () => {
   const stamp = Date.now()
   const course = await call('GET', '/courses?limit=1')
   const slug = course.data.courses[0].slug
-  const applied = await call('POST', '/applications', {
-    body: {
-      courseSlug: slug, fullName: 'Smoke Test Applicant', nic: `SMOKE${stamp}`,
-      email: `smoke-app-${stamp}@example.com`, phone: '0771234567', centre: 'Kandy'
-    }
-  })
+  const applicant = {
+    courseSlug: slug, fullName: 'Smoke Test Applicant', nic: `SMOKE${stamp}`,
+    email: `smoke-app-${stamp}@example.com`, phone: '0771234567', centre: 'Kandy'
+  }
+  const applied = await call('POST', '/applications', { body: applicant })
   expect(applied.status === 201, `apply status ${applied.status}`)
 
   const list = await call('GET', '/admin/applications', { token: adminToken })
@@ -253,6 +252,13 @@ await check('Deposit verification: apply, verify, reject, bad input refused', as
   expect(ok.status === 200 && ok.data.application.status === 'Verified', `verify status ${ok.status}`)
   const back = await call('PATCH', `/admin/applications/${mine.id}/verify`, { token: adminToken, body: { status: 'Rejected' } })
   expect(back.status === 200 && back.data.application.status === 'Rejected', `reject status ${back.status}`)
+
+  const stranger = await call('POST', '/applications', { body: { ...applicant, email: `smoke-other-${stamp}@example.com` } })
+  expect(stranger.status === 409, `another email reusing a rejected NIC gave ${stranger.status}`)
+  const again = await call('POST', '/applications', { body: applicant })
+  expect(again.status === 201 && again.data.appRef !== applied.data.appRef, `apply again after rejection gave ${again.status}`)
+  const twice = await call('POST', '/applications', { body: applicant })
+  expect(twice.status === 409, `second pending application gave ${twice.status}`)
 })
 
 await check('Inquiries: admin resolves with a reply; a student cannot (403)', async () => {

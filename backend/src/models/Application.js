@@ -21,6 +21,8 @@ const applicationSchema = new mongoose.Schema(
     voucher_ref: { type: String, default: '' },
     // Limitation 1 Fix: Store uploaded deposit slip & default to Pending Verification
     deposit_slip_url: { type: String, default: '' },
+    // Slips of earlier attempts that were rejected before the applicant applied again
+    previous_slip_urls: { type: [String], default: [] },
     amount: { type: String, default: '' },
     status: { type: String, enum: ['Pending Verification', 'Verified', 'Rejected'], default: 'Pending Verification' },
     // Set when an admin verifies or rejects the deposit
