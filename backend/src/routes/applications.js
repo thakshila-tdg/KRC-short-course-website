@@ -7,23 +7,52 @@ import { requireAuth } from '../middleware/auth.js'
 import { asyncHandler } from '../lib/asyncHandler.js'
 import { serialize } from '../lib/serialize.js'
 import { str, randomDigits } from '../lib/text.js'
-import { upload, storedFileUrl, safeFileUrl } from '../lib/cloudinary.js'
+import { upload, storedFileUrl, safeFileUrl, discardUpload } from '../lib/cloudinary.js'
 
 const router = Router()
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const DEFAULT_MODULES = ['Orientation & Induction', 'Module 1: Foundations', 'Module 2: Practical Lab', 'Final Assessment']
 
+const newAppRef = () => `OUSL-APP-2026-${randomDigits()}`
+
 async function createWithUniqueRef(data) {
   for (let attempt = 0; attempt < 5; attempt++) {
     try {
-      return await Application.create({ ...data, app_ref: `OUSL-APP-2026-${randomDigits()}` })
+      return await Application.create({ ...data, app_ref: newAppRef() })
     } catch (err) {
       if (err.code === 11000 && err.keyPattern && err.keyPattern.app_ref) continue
       throw err
     }
   }
   throw new Error('Could not generate a unique application reference. Please try again.')
+}
+
+// A rejected application is reused: it gets a new reference and goes back to Pending Verification.
+// The rejected slip link is kept in previous_slip_urls as a record.
+async function resubmitApplication(application, data) {
+  if (application.deposit_slip_url) {
+    application.previous_slip_urls.push(application.deposit_slip_url)
+  }
+  application.set({ ...data, reviewed_by: null, reviewed_at: null })
+  for (let attempt = 0; attempt < 5; attempt++) {
+    try {
+      application.app_ref = newAppRef()
+      return await application.save()
+    } catch (err) {
+      if (err.code === 11000 && err.keyPattern && err.keyPattern.app_ref) continue
+      throw err
+    }
+  }
+  throw new Error('Could not generate a unique application reference. Please try again.')
+}
+
+// Only the same person may replace a rejected application: the account that made it, or
+// (when it was made without signing in) someone giving the same NIC and the same email.
+function canResubmit(application, { userId, nic, email }) {
+  if (application.status !== 'Rejected') return false
+  if (application.user_id) return String(application.user_id) === userId
+  return application.nic === nic && application.email === email
 }
 
 async function createPayment(data, preferredRef) {
@@ -45,6 +74,11 @@ async function createPayment(data, preferredRef) {
 // 1. POST /api/applications - submit a new course application with deposit slip & duplicate check
 router.post('/', upload.single('depositSlip'), asyncHandler(async (req, res) => {
   const b = req.body || {}
+  // The slip is already stored at this point, so it is removed again when the application is refused
+  const refuse = async (status, message) => {
+    await discardUpload(req.file)
+    return res.status(status).json({ success: false, message })
+  }
   const courseSlug = str(b.courseSlug)
   const fullName = str(b.fullName)
   const nic = str(b.nic)
@@ -53,43 +87,49 @@ router.post('/', upload.single('depositSlip'), asyncHandler(async (req, res) => 
   const centre = str(b.centre) || (req.user && req.user.centre) || 'Nawala (Colombo)'
 
   if (!courseSlug || !fullName || !nic || !email || !phone || !centre) {
-    return res.status(400).json({ success: false, message: 'Required application fields are missing.' })
+    return refuse(400, 'Required application fields are missing.')
   }
   if (!EMAIL_REGEX.test(email)) {
-    return res.status(400).json({ success: false, message: 'Please provide a valid email address.' })
+    return refuse(400, 'Please provide a valid email address.')
   }
 
   // Limitation 5 Fix: Block duplicate applications before creating payment records
-  const existingApp = await Application.findOne({
-    course_slug: courseSlug,
-    $or: [{ nic }, { email }]
-  }).lean()
-
-  if (existingApp) {
-    return res.status(409).json({
-      success: false,
-      message: `Duplicate application blocked: You have already applied for this course (Ref: ${existingApp.app_ref}, Status: ${existingApp.status}).`
-    })
+  // (a rejected applicant may apply again)
+  const userId = req.user ? req.user.id : null
+  let existingApps
+  let course
+  try {
+    existingApps = await Application.find({ course_slug: courseSlug, $or: [{ nic }, { email }] })
+    // The course title and fee always come from the database, never from the browser.
+    course = await Course.findOne({ slug: courseSlug }).lean()
+  } catch (err) {
+    await discardUpload(req.file)
+    throw err
   }
 
-  // The course title and fee always come from the database, never from the browser.
-  const course = await Course.findOne({ slug: courseSlug }).lean()
+  const blocking = existingApps.find((a) => !canResubmit(a, { userId, nic, email }))
+  if (blocking) {
+    return refuse(
+      409,
+      blocking.status === 'Rejected'
+        ? 'An earlier application for this course was rejected. To apply again, sign in with the account you used, or enter the same NIC and email as before.'
+        : `Duplicate application blocked: You have already applied for this course (Ref: ${blocking.app_ref}, Status: ${blocking.status}).`
+    )
+  }
+  const rejectedApp = existingApps[0] || null
+
   if (!course) {
-    return res.status(404).json({
-      success: false,
-      message: 'The selected course was not found. Please choose a course from the catalogue.'
-    })
+    return refuse(404, 'The selected course was not found. Please choose a course from the catalogue.')
   }
   const courseTitle = course.title
   const amount = course.fee || 'Rs. 20,000'
   const paymentMethod = str(b.paymentMethod) || 'boc_voucher'
-  const userId = req.user ? req.user.id : null
   // An uploaded slip, or a plain web link; anything else (for example "javascript:...") is dropped
   const depositSlipUrl = req.file ? storedFileUrl(req.file) : safeFileUrl(b.depositSlipUrl)
 
   let application
   try {
-    application = await createWithUniqueRef({
+    const data = {
       user_id: userId,
       course_slug: courseSlug,
       course_title: courseTitle,
@@ -110,14 +150,13 @@ router.post('/', upload.single('depositSlip'), asyncHandler(async (req, res) => 
       amount,
       // Limitation 1 Fix: Requires admin verification instead of auto-verifying
       status: 'Pending Verification'
-    })
+    }
+    application = rejectedApp ? await resubmitApplication(rejectedApp, data) : await createWithUniqueRef(data)
   } catch (err) {
     if (err.code === 11000) {
-      return res.status(409).json({
-        success: false,
-        message: 'You have already submitted an application for this course.'
-      })
+      return refuse(409, 'You have already submitted an application for this course.')
     }
+    await discardUpload(req.file)
     throw err
   }
 
@@ -134,6 +173,12 @@ router.post('/', upload.single('depositSlip'), asyncHandler(async (req, res) => 
         status: 'Pending Verification'
       },
       str(b.voucherRef) || `BOC-NWL-${randomDigits(1000000, 10000000)}`
+    )
+
+    // Applying again after a rejection puts the old enrollment back to Pending
+    await Enrollment.updateMany(
+      { user_id: userId, course_slug: courseSlug, status: 'Rejected' },
+      { $set: { status: 'Pending', next_session: 'Pending Payment Verification' } }
     )
 
     const alreadyEnrolled = await Enrollment.exists({

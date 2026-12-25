@@ -241,7 +241,7 @@ export default function StudentPortal() {
               <div className="flex flex-col items-center justify-center py-16 text-center">
                 <RiDownload2Fill size={40} className="text-gray-200 mb-3" />
                 <p className="text-sm font-semibold text-brand-navy mb-1">No study materials available yet</p>
-                <p className="text-xs text-gray-500">Materials will appear here once you are enrolled in a course.</p>
+                <p className="text-xs text-gray-500">Materials will appear here once your payment is verified and your enrollment is active.</p>
               </div>
             ) : (
               <div className="divide-y divide-gray-100">
