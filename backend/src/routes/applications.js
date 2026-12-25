@@ -7,7 +7,7 @@ import { requireAuth } from '../middleware/auth.js'
 import { asyncHandler } from '../lib/asyncHandler.js'
 import { serialize } from '../lib/serialize.js'
 import { str, randomDigits } from '../lib/text.js'
-import { upload } from '../lib/cloudinary.js'
+import { upload, storedFileUrl, safeFileUrl } from '../lib/cloudinary.js'
 
 const router = Router()
 
@@ -84,9 +84,8 @@ router.post('/', upload.single('depositSlip'), asyncHandler(async (req, res) => 
   const amount = course.fee || 'Rs. 20,000'
   const paymentMethod = str(b.paymentMethod) || 'boc_voucher'
   const userId = req.user ? req.user.id : null
-  const depositSlipUrl = req.file
-    ? (req.file.path && req.file.path.startsWith('http') ? req.file.path : `/uploads/${req.file.filename}`)
-    : str(b.depositSlipUrl)
+  // An uploaded slip, or a plain web link; anything else (for example "javascript:...") is dropped
+  const depositSlipUrl = req.file ? storedFileUrl(req.file) : safeFileUrl(b.depositSlipUrl)
 
   let application
   try {

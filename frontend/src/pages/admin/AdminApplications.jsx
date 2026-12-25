@@ -1,6 +1,7 @@
 ﻿import { useState, useEffect } from 'react'
 import { RiCheckDoubleLine, RiCloseCircleLine, RiExternalLinkLine } from 'react-icons/ri'
 import { api } from '../../lib/api'
+import { fileHref } from '../../lib/files'
 
 // Status tabs and the helpers behind them
 export const STATUS_TABS = ['All', 'Pending Verification', 'Verified', 'Rejected']
@@ -119,7 +120,7 @@ export default function AdminApplications() {
                   <div className="font-mono text-gray-700">{app.voucher_ref}</div>
                   {app.deposit_slip_url ? (
                     <a
-                      href={app.deposit_slip_url}
+                      href={fileHref(app.deposit_slip_url)}
                       target="_blank"
                       rel="noreferrer"
                       className="mt-1 inline-flex items-center gap-1 font-bold text-blue-600 hover:underline"
