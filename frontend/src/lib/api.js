@@ -1,15 +1,28 @@
 const BASE = import.meta.env.VITE_API_URL || '/api'
 
-export async function api(path, { method = 'GET', body, token } = {}) {
-  let authToken = token
-  if (!authToken) {
-    try {
-      const auth = JSON.parse(localStorage.getItem('auth'))
-      authToken = auth?.token
-    } catch {
-      authToken = null
-    }
+function savedToken() {
+  try {
+    return JSON.parse(localStorage.getItem('auth'))?.token || null
+  } catch {
+    return null
   }
+}
+
+// Gets a private file (for example a deposit slip). Returns { blob }, or { link } for a file on another website.
+export async function apiFile(path) {
+  const token = savedToken()
+  const res = await fetch(BASE + path, {
+    headers: { ...(token && { Authorization: `Bearer ${token}` }) },
+    credentials: 'include',
+  })
+  const isJson = (res.headers.get('content-type') || '').includes('application/json')
+  const data = isJson ? await res.json().catch(() => null) : null
+  if (!res.ok) throw new Error(data?.message || `The file could not be opened (${res.status})`)
+  return isJson ? { link: data?.link || '' } : { blob: await res.blob() }
+}
+
+export async function api(path, { method = 'GET', body, token } = {}) {
+  const authToken = token || savedToken()
 
   // A FormData body (file upload) must be sent as is: the browser adds its own Content-Type
   const isForm = typeof FormData !== 'undefined' && body instanceof FormData

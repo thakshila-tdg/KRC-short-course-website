@@ -267,7 +267,7 @@ async function main() {
     full_name: 'OUSL Super Administrator',
     phone: '011 2881000',
     nic: '',
-    centre: 'Nawala (Colombo)',
+    centre: 'Colombo Regional Centre (Nawala)',
     role: 'superadmin'
   })
 
@@ -278,7 +278,7 @@ async function main() {
       full_name: 'OUSL Administrator',
       phone: '011 2881001',
       nic: '',
-      centre: 'Nawala (Colombo)',
+      centre: 'Colombo Regional Centre (Nawala)',
       role: 'admin',
       created_by: superAdmin._id
     })
@@ -293,7 +293,7 @@ async function main() {
       full_name: 'Dr. V. Sivalogathasan',
       phone: '011 2881002',
       nic: '',
-      centre: 'Nawala (Colombo)',
+      centre: 'Colombo Regional Centre (Nawala)',
       role: 'instructor',
       title: 'Senior Lecturer',
       department: 'Department of Management Studies',

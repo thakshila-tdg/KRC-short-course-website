@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { RiUserAddFill, RiCheckboxCircleFill } from 'react-icons/ri'
 import { Button } from '../components/ui'
 import { useAuth } from '../context/AuthContext'
+import { regionalCentres } from '../data/site'
 
 export default function Register() {
   const navigate = useNavigate()
@@ -12,6 +13,7 @@ export default function Register() {
     email: '',
     nic: '',
     phone: '',
+    centre: '',
     password: '',
     confirmPassword: '',
     preferredLanguage: 'English'
@@ -43,6 +45,7 @@ export default function Register() {
         email: form.email,
         nic: form.nic,
         phone: form.phone,
+        centre: form.centre,
         password: form.password,
         preferredLanguage: form.preferredLanguage
       })
@@ -152,6 +155,24 @@ export default function Register() {
                     <option value="Tamil">தமிழ் (Tamil)</option>
                   </select>
                 </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-gray-700 mb-1" htmlFor="centre">
+                  Regional Centre *
+                </label>
+                <select
+                  id="centre"
+                  required
+                  value={form.centre}
+                  onChange={handleChange('centre')}
+                  className="w-full rounded-xl border border-gray-300 p-2.5 text-xs text-gray-800 outline-none focus:border-brand-navy"
+                >
+                  <option value="" disabled>Choose the centre nearest to you</option>
+                  {regionalCentres.map((r) => (
+                    <option key={r.id} value={r.name}>{r.name}</option>
+                  ))}
+                </select>
               </div>
 
               <div className="grid gap-3 sm:grid-cols-2">

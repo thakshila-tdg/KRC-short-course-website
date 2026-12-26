@@ -18,15 +18,17 @@ import Announcement from '../models/Announcement.js'
 import Grade from '../models/Grade.js'
 import Application from '../models/Application.js'
 import {
-  uploadMaterial, storedFileUrl, safeFileUrl, formatFileSize, removeStoredFile, discardUpload, usingCloudinary
+  uploadMaterial, storedFileUrl, safeFileUrl, formatFileSize, removeStoredFile, discardUpload, usingCloudinary, readSlip, isSlipLink
 } from '../lib/cloudinary.js'
 import { requireAuth, requireStaff, requirePermission } from '../middleware/auth.js'
 import { hasPermission } from '../config/permissions.js'
 import { asyncHandler } from '../lib/asyncHandler.js'
-import { serialize, serializeMany, serializeCourse } from '../lib/serialize.js'
+import { serialize, serializeApplication, serializeMany, serializeCourse } from '../lib/serialize.js'
 import { str, toList } from '../lib/text.js'
 import { getScope, enrollmentFilterFor, ownsCourse, nameInScope } from '../lib/scope.js'
 import { profileFields, PROFILE_SELECT } from '../lib/profile.js'
+import { slipType } from '../lib/fileContent.js'
+import { regIdFor } from '../lib/dates.js'
 import { reviewApplication, REVIEW_STATUSES, APPLICATION_STATUSES } from '../lib/applicationReview.js'
 import staffRoutes from './adminStaff.js'
 
@@ -48,7 +50,7 @@ const sameValue = (a, b) => String(a ?? '').trim() === String(b ?? '').trim()
 // Adds full_name, email, phone and nic of the owning user to enrollment-like rows
 async function withUsers(rows) {
   const ids = [...new Set(rows.map((r) => String(r.user_id)))]
-  const users = ids.length ? await User.find({ _id: { $in: ids } }).select('full_name email phone nic').lean() : []
+  const users = ids.length ? await User.find({ _id: { $in: ids } }).select('full_name email phone nic created_at').lean() : []
   const byId = new Map(users.map((u) => [String(u._id), u]))
   return rows.map((r) => {
     const u = byId.get(String(r.user_id)) || {}
@@ -57,7 +59,8 @@ async function withUsers(rows) {
       full_name: u.full_name || '',
       email: u.email || '',
       phone: u.phone || '',
-      nic: u.nic || ''
+      nic: u.nic || '',
+      reg_id: u._id ? regIdFor(u) : ''
     }
   })
 }
@@ -585,7 +588,38 @@ router.get('/applications', requirePermission('application:view'), asyncHandler(
     filter.status = req.query.status
   }
   const rows = await Application.find(filter).sort({ _id: -1 }).lean()
-  res.json({ success: true, total: rows.length, applications: serializeMany(rows) })
+  res.json({ success: true, total: rows.length, applications: rows.map(serializeApplication) })
+}))
+
+// GET /api/admin/applications/:id/slip  (optional ?previous=0 for the slip of an earlier, rejected attempt)
+// Sends the deposit slip itself. This is the only way to open a slip.
+router.get('/applications/:id/slip', requirePermission('application:view'), asyncHandler(async (req, res) => {
+  if (!isId(req.params.id)) return notFound(res, 'Application')
+  const application = await Application.findById(req.params.id).select('deposit_slip_url previous_slip_urls').lean()
+  if (!application) return notFound(res, 'Application')
+
+  const ref = req.query.previous === undefined
+    ? application.deposit_slip_url
+    : (application.previous_slip_urls || [])[Number(req.query.previous)]
+  if (!ref) return notFound(res, 'Deposit slip')
+
+  res.set('Cache-Control', 'private, no-store')
+  // Saved by an older version as a link to another website: the browser opens it, this server does not
+  if (isSlipLink(ref)) return res.json({ success: true, link: ref })
+
+  const file = await readSlip(ref)
+  if (!file) {
+    return res.status(404).json({
+      success: false,
+      message: 'This slip file is not on this server. It may have been uploaded on another computer.'
+    })
+  }
+  const type = slipType(file)
+  if (!type) {
+    return res.status(415).json({ success: false, message: 'This slip is not a real image or PDF, so it was not opened. Please ask the applicant for a new one.' })
+  }
+  res.set('Content-Disposition', 'inline')
+  res.type(type).send(file)
 }))
 
 // PATCH /api/admin/applications/:id/verify   body: { status: 'Verified' | 'Rejected' }
@@ -604,7 +638,7 @@ router.patch('/applications/:id/verify', requirePermission('application:verify')
   res.json({
     success: true,
     message: `Application ${application.app_ref} marked as ${status}.`,
-    application: serialize(result.application),
+    application: serializeApplication(result.application),
     paymentStatus: result.payment ? result.payment.status : null,
     enrollmentStatus: result.enrollment ? result.enrollment.status : null
   })

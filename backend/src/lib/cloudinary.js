@@ -1,9 +1,9 @@
-﻿import { v2 as cloudinary } from 'cloudinary'
-import { CloudinaryStorage } from 'multer-storage-cloudinary'
+import { v2 as cloudinary } from 'cloudinary'
 import multer from 'multer'
 import crypto from 'crypto'
 import fs from 'fs'
 import path from 'path'
+import { contentMatches } from './fileContent.js'
 
 export const usingCloudinary = Boolean(
   process.env.CLOUDINARY_CLOUD_NAME &&
@@ -11,35 +11,17 @@ export const usingCloudinary = Boolean(
   process.env.CLOUDINARY_API_SECRET
 )
 
-const uploadDir = path.resolve('uploads')
-let storage
+// Learning materials are kept in uploads/ and have a public link (see routes/uploads.js).
+// Deposit slips are kept in uploads/private/ and are only sent to staff, through the API.
+export const uploadDir = path.resolve('uploads')
+const slipDir = path.join(uploadDir, 'private')
 
 if (usingCloudinary) {
   cloudinary.config({
     cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
     api_key: process.env.CLOUDINARY_API_KEY,
     api_secret: process.env.CLOUDINARY_API_SECRET,
-  })
-
-  storage = new CloudinaryStorage({
-    cloudinary,
-    params: {
-      folder: 'krc_ousl_portal',
-      resource_type: 'auto',
-    },
-  })
-} else {
-  if (!fs.existsSync(uploadDir)) {
-    fs.mkdirSync(uploadDir, { recursive: true })
-  }
-
-  storage = multer.diskStorage({
-    destination: (_req, _file, cb) => cb(null, uploadDir),
-    // A random name: the original name is never used, so files cannot be guessed or overwritten
-    filename: (_req, file, cb) => {
-      const ext = path.extname(file.originalname).toLowerCase().replace(/[^.a-z0-9]/g, '')
-      cb(null, `${Date.now()}-${crypto.randomBytes(6).toString('hex')}${ext}`)
-    },
+    secure: true
   })
 }
 
@@ -61,36 +43,93 @@ const OFFICE = {
   '.zip': ['application/zip', 'application/x-zip-compressed'],
 }
 
-function makeUpload({ types, maxMb, label }) {
-  return multer({
-    storage,
+const extensionOf = (file) => path.extname(file.originalname).toLowerCase()
+// A random name: the original name is never used, so files cannot be guessed or overwritten
+const randomName = (ext) => `${Date.now()}-${crypto.randomBytes(16).toString('hex')}${ext}`
+
+const sendToCloudinary = (buffer, options) =>
+  new Promise((resolve, reject) => {
+    cloudinary.uploader
+      .upload_stream(options, (err, result) => (err ? reject(new Error(`Cloudinary: ${err.message}`)) : resolve(result)))
+      .end(buffer)
+  })
+
+// Both functions return { ref, publicId }: the value to save in the database and the Cloudinary id
+async function saveMaterial(file) {
+  if (usingCloudinary) {
+    const result = await sendToCloudinary(file.buffer, { folder: 'krc_ousl_portal', resource_type: 'auto' })
+    return { ref: result.secure_url, publicId: result.public_id }
+  }
+  const name = randomName(extensionOf(file))
+  await fs.promises.mkdir(uploadDir, { recursive: true })
+  await fs.promises.writeFile(path.join(uploadDir, name), file.buffer, { flag: 'wx' })
+  return { ref: `/uploads/${name}`, publicId: '' }
+}
+
+async function saveSlip(file) {
+  const name = randomName(extensionOf(file))
+  if (usingCloudinary) {
+    // "authenticated" files have no public link: they need an address signed with the API secret
+    const result = await sendToCloudinary(file.buffer, {
+      public_id: `krc_ousl_slips/${name}`,
+      resource_type: 'raw',
+      type: 'authenticated'
+    })
+    return { ref: `slip-cloud:${result.public_id}`, publicId: result.public_id }
+  }
+  await fs.promises.mkdir(slipDir, { recursive: true })
+  await fs.promises.writeFile(path.join(slipDir, name), file.buffer, { flag: 'wx' })
+  return { ref: `slip-local:${name}`, publicId: '' }
+}
+
+// Receives one file in memory, checks its name, size and real content, and only then stores it.
+// A refused file is therefore never written to the disk or sent to Cloudinary.
+function makeUpload({ types, maxMb, label, save }) {
+  const refusal = (message) => Object.assign(new Error(message), { status: 400 })
+  const receive = multer({
+    storage: multer.memoryStorage(),
     limits: { fileSize: maxMb * 1024 * 1024, files: 1 },
     fileFilter: (_req, file, cb) => {
-      const ext = path.extname(file.originalname).toLowerCase()
-      if (!types[ext] || !types[ext].includes(file.mimetype)) {
-        const err = new Error(`This file type is not allowed. Upload a ${label} file up to ${maxMb} MB.`)
-        err.status = 400
-        return cb(err)
+      const allowed = types[extensionOf(file)]
+      if (!allowed || !allowed.includes(file.mimetype)) {
+        return cb(refusal(`This file type is not allowed. Upload a ${label} file up to ${maxMb} MB.`))
       }
       cb(null, true)
     },
   })
+
+  const store = async (req, _res, next) => {
+    try {
+      if (req.file) {
+        if (!contentMatches(extensionOf(req.file), req.file.buffer)) {
+          throw refusal(`This file is damaged or is not a real ${extensionOf(req.file).slice(1).toUpperCase()} file. Please choose another file.`)
+        }
+        const { ref, publicId } = await save(req.file)
+        req.file.storedRef = ref
+        req.file.filename = publicId // read by routes/admin.js for Cloudinary files
+        req.file.buffer = null
+      }
+      next()
+    } catch (err) {
+      next(err)
+    }
+  }
+
+  return { single: (field) => [receive.single(field), store] }
 }
 
 // Deposit slips sent with an application (public form): photo, scan or PDF, up to 5 MB
-export const upload = makeUpload({ types: IMAGE_AND_PDF, maxMb: 5, label: 'JPG, PNG or PDF' })
+export const upload = makeUpload({ types: IMAGE_AND_PDF, maxMb: 5, label: 'JPG, PNG or PDF', save: saveSlip })
 // Learning materials uploaded by staff: documents, slides, sheets, images or ZIP, up to 15 MB
 export const uploadMaterial = makeUpload({
   types: { ...IMAGE_AND_PDF, ...OFFICE },
   maxMb: 15,
   label: 'PDF, Word, PowerPoint, Excel, image, text or ZIP',
+  save: saveMaterial,
 })
 
-// The address to save for an uploaded file: a Cloudinary link, or /uploads/<name> when stored on disk
-export const storedFileUrl = (file) => {
-  if (!file) return ''
-  return file.path && /^https?:\/\//i.test(file.path) ? file.path : `/uploads/${file.filename}`
-}
+// The value to save for an uploaded file: a link for a material, a private reference for a slip
+export const storedFileUrl = (file) => (file && file.storedRef) || ''
 
 // Only web links or files on this server may be saved from a text field (blocks "javascript:" links)
 export const safeFileUrl = (value) => {
@@ -106,11 +145,11 @@ export function formatFileSize(bytes) {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 }
 
-// Delete an uploaded file (best effort: the database record is removed even if the file is already gone)
+// Delete a learning material file (best effort: the database record is removed even if the file is already gone)
 export async function removeStoredFile({ file_path: filePath, cloudinary_id: publicId } = {}) {
   try {
     if (publicId && usingCloudinary) {
-      for (const resource_type of ['image', 'raw']) {
+      for (const resource_type of ['image', 'raw', 'video']) {
         const result = await cloudinary.uploader.destroy(publicId, { resource_type })
         if (result && result.result === 'ok') break
       }
@@ -122,10 +161,50 @@ export async function removeStoredFile({ file_path: filePath, cloudinary_id: pub
   }
 }
 
-// Used when a request is refused after multer already saved its file
-export const discardUpload = (file) =>
-  file
-    ? removeStoredFile({ file_path: storedFileUrl(file), cloudinary_id: usingCloudinary ? file.filename : '' })
-    : Promise.resolve()
+// Used when a request is refused after its file was stored
+export async function discardUpload(file) {
+  const ref = storedFileUrl(file)
+  if (!ref) return
+  try {
+    if (ref.startsWith('slip-local:')) {
+      await fs.promises.unlink(path.join(slipDir, path.basename(ref.slice('slip-local:'.length))))
+    } else if (ref.startsWith('slip-cloud:')) {
+      await cloudinary.uploader.destroy(file.filename, { resource_type: 'raw', type: 'authenticated' })
+    } else {
+      await removeStoredFile({ file_path: ref, cloudinary_id: file.filename })
+    }
+  } catch {
+    // nothing to clean up
+  }
+}
+
+// A slip saved by an older version can be a link to another website (for example Cloudinary)
+export const isSlipLink = (ref) => /^https?:\/\//i.test(ref || '')
+
+// Reads a stored slip and returns its bytes, or null when this server does not have the file
+export async function readSlip(ref) {
+  const value = ref || ''
+  if (value.startsWith('slip-cloud:')) {
+    if (!usingCloudinary) return null
+    const url = cloudinary.utils.private_download_url(value.slice('slip-cloud:'.length), '', {
+      resource_type: 'raw',
+      type: 'authenticated',
+      expires_at: Math.floor(Date.now() / 1000) + 60
+    })
+    const response = await fetch(url, { signal: AbortSignal.timeout(20000) })
+    return response.ok ? Buffer.from(await response.arrayBuffer()) : null
+  }
+
+  // Slips uploaded before private storage existed are still in uploads/
+  const local = /^slip-local:([\w-]+\.\w+)$/.exec(value)
+  const older = /^\/uploads\/([^./\\][^/\\]*)$/.exec(value)
+  if (!local && !older) return null
+  try {
+    return await fs.promises.readFile(local ? path.join(slipDir, local[1]) : path.join(uploadDir, older[1]))
+  } catch (err) {
+    if (err.code === 'ENOENT') return null
+    throw err
+  }
+}
 
 export default cloudinary

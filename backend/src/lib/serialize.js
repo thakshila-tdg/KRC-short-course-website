@@ -12,6 +12,18 @@ export function serialize(doc) {
   return obj
 }
 
+// The place where a deposit slip is stored never leaves the server: staff open slips through
+// GET /api/admin/applications/:id/slip
+export function serializeApplication(doc) {
+  const { deposit_slip_url: slip, previous_slip_urls: previous, ...rest } = serialize(doc)
+  return { ...rest, has_slip: Boolean(slip), previous_slip_count: (previous || []).length }
+}
+
+export function serializePayment(doc) {
+  const { deposit_slip_url: slip, ...rest } = serialize(doc)
+  return { ...rest, has_slip: Boolean(slip) }
+}
+
 export const serializeMany = (docs) => docs.map(serialize)
 
 // Courses are returned with both snake_case and camelCase names,

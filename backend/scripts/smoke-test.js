@@ -286,7 +286,7 @@ await check('Inquiries: admin resolves with a reply; a student cannot (403)', as
   expect(ok.status === 200 && ok.data.inquiry.status === 'Resolved' && ok.data.inquiry.admin_reply === 'Handled by smoke test.', `resolve status ${ok.status}`)
 })
 
-await check('Deposit slip upload: PNG stored, web page refused, javascript: link dropped', async () => {
+await check('Deposit slip upload: private for staff only, fake images refused, links ignored', async () => {
   const stamp = Date.now()
   const course = await call('GET', '/courses?limit=1')
   const slug = course.data.courses[0].slug
@@ -307,6 +307,8 @@ await check('Deposit slip upload: PNG stored, web page refused, javascript: link
   expect(good.status === 201, `png upload status ${good.status}`)
   const bad = await callForm('POST', '/applications', makeForm('b', { blob: new Blob(['<script>alert(1)</script>'], { type: 'text/html' }), name: 'slip.html' }))
   expect(bad.status === 400 && /not allowed/i.test(bad.data.message), `html upload status ${bad.status}`)
+  const disguised = await callForm('POST', '/applications', makeForm('d', { blob: new Blob(['<script>alert(1)</script>'], { type: 'image/png' }), name: 'slip.png' }))
+  expect(disguised.status === 400 && /not a real/i.test(disguised.data.message), `web page named .png gave ${disguised.status}`)
   const fake = new FormData()
   for (const [k, v] of [['courseSlug', slug], ['fullName', 'Smoke Test Applicant'], ['nic', `SMOKE${stamp}c`], ['email', `smoke-slip-${stamp}c@example.com`], ['phone', '0771234567'], ['centre', 'Kandy'], ['depositSlipUrl', 'javascript:alert(1)']]) fake.append(k, v)
   const dropped = await callForm('POST', '/applications', fake)
@@ -314,14 +316,19 @@ await check('Deposit slip upload: PNG stored, web page refused, javascript: link
 
   const list = await call('GET', '/admin/applications', { token: adminToken })
   const withSlip = list.data.applications.find((a) => a.app_ref === good.data.appRef)
-  expect(withSlip && /^(https?:\/\/|\/uploads\/)/.test(withSlip.deposit_slip_url), 'stored slip link missing')
+  expect(withSlip && withSlip.has_slip === true, 'the slip was not stored')
+  expect(!('deposit_slip_url' in withSlip) && !('previous_slip_urls' in withSlip), 'the slip location must not be in the response')
   const noSlip = list.data.applications.find((a) => a.app_ref === dropped.data.appRef)
-  expect(noSlip && noSlip.deposit_slip_url === '', 'javascript: link should have been dropped')
-  if (withSlip.deposit_slip_url.startsWith('/uploads/')) {
-    const file = await fetch(BASE.replace(/\/api$/, '') + withSlip.deposit_slip_url)
-    expect(file.status === 200 && /image\/png/.test(file.headers.get('content-type')), `slip download status ${file.status}`)
-    expect(file.headers.get('x-content-type-options') === 'nosniff', 'nosniff header missing')
-  }
+  expect(noSlip && noSlip.has_slip === false, 'a slip link sent by the browser should have been ignored')
+  const openSlip = (token) =>
+    fetch(`${BASE}/admin/applications/${withSlip.id}/slip`, { headers: token ? { Authorization: `Bearer ${token}` } : {} })
+  const file = await openSlip(adminToken)
+  expect(file.status === 200 && /image\/png/.test(file.headers.get('content-type')), `slip for admin gave ${file.status}`)
+  expect(file.headers.get('x-content-type-options') === 'nosniff', 'nosniff header missing')
+  const visitor = await openSlip(null)
+  expect(visitor.status === 401, `slip without login gave ${visitor.status}`)
+  const student = await openSlip(studentToken)
+  expect(student.status === 403, `slip for a student gave ${student.status}`)
 })
 
 await check('Learning material upload: add, download, wrong type refused, delete', async () => {
@@ -390,9 +397,14 @@ await check('Super admin can create and remove an instructor (temporary password
 await check('Registration cannot create a staff account', async () => {
   const email = `smoke-reg-${Date.now()}@example.com`
   const { status, data } = await call('POST', '/auth/register', {
-    body: { fullName: 'Smoke Register', email, password: 'SmokePass2026', role: 'superadmin' }
+    body: { fullName: 'Smoke Register', email, password: 'SmokePass2026', role: 'superadmin', centre: 'Kandy Regional Centre' }
   })
   expect(status === 201 && data.user.role === 'student', `role is ${data && data.user && data.user.role}`)
+  expect(data.user.centre === 'Kandy Regional Centre', `centre is ${data.user.centre}`)
+  const noCentre = await call('POST', '/auth/register', {
+    body: { fullName: 'Smoke Register', email: `x${email}`, password: 'SmokePass2026' }
+  })
+  expect(noCentre.status === 400, `registration without a centre gave ${noCentre.status}`)
 })
 
 const failed = results.filter((r) => !r.ok)

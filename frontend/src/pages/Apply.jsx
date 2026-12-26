@@ -31,7 +31,8 @@ export default function Apply() {
     email: '',
     phone: '',
     address: '',
-    centre: 'Colombo Regional Centre (Nawala)',
+    // The student's own centre, or the first in the list; it can be changed for this application
+    centre: user?.centre || regionalCentres[0].name,
     qualification: 'G.C.E. A/L Passed',
     workExp: '',
     paymentMethod: 'boc_voucher',

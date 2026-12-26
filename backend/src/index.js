@@ -18,6 +18,7 @@ import resourceRoutes from './routes/resources.js'
 import preferenceRoutes from './routes/preferences.js'
 import adminRoutes from './routes/admin.js'
 import staffRoutes from './routes/staff.js'
+import uploadRoutes from './routes/uploads.js'
 
 const app = express()
 app.disable('x-powered-by')
@@ -38,7 +39,7 @@ app.use(cors({
 }))
 
 app.use(express.json({ limit: '1mb' }))
-app.use('/uploads', express.static('uploads'))
+app.use('/uploads', uploadRoutes)
 app.use(cookieParser())
 app.use('/api', apiRateLimiter)
 app.use(authenticate)
