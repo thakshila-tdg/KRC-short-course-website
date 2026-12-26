@@ -3,7 +3,7 @@ import crypto from 'crypto'
 // Safe string: trims strings, returns '' for anything else
 export const str = (v) => (typeof v === 'string' ? v.trim() : '')
 
-// Random 6-digit number for references such as OUSL-APP-2026-123456
+// Random 6-digit number for references such as OUSL-APP-2027-123456
 export const randomDigits = (min = 100000, max = 1000000) => crypto.randomInt(min, max)
 
 // Escape user text before using it inside a RegExp

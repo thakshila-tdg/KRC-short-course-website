@@ -1,7 +1,6 @@
 ﻿import { useState, useEffect } from 'react'
 import { RiCheckDoubleLine, RiCloseCircleLine, RiExternalLinkLine } from 'react-icons/ri'
-import { api } from '../../lib/api'
-import { fileHref } from '../../lib/files'
+import { api, apiFile } from '../../lib/api'
 
 // Status tabs and the helpers behind them
 export const STATUS_TABS = ['All', 'Pending Verification', 'Verified', 'Rejected']
@@ -47,6 +46,28 @@ export default function AdminApplications() {
       setNotice({ type: 'error', text: e.message })
     } finally {
       setBusyId(null)
+    }
+  }
+
+  // Slips are private: the file is requested with the login and then shown in a new tab.
+  // The tab is opened first, because browsers block tabs that open after a wait.
+  const openSlip = async (app, previous) => {
+    setNotice(null)
+    const tab = window.open('', '_blank')
+    try {
+      const file = await apiFile(`/admin/applications/${app.id}/slip${previous === undefined ? '' : `?previous=${previous}`}`)
+      if (!tab) throw new Error('Your browser blocked the new tab. Please allow pop-ups for this website.')
+      tab.opener = null
+      if (file.link) {
+        tab.location.replace(file.link)
+      } else {
+        const url = URL.createObjectURL(file.blob)
+        tab.location.replace(url)
+        setTimeout(() => URL.revokeObjectURL(url), 60000)
+      }
+    } catch (e) {
+      if (tab) tab.close()
+      setNotice({ type: 'error', text: `${app.app_ref}: ${e.message}` })
     }
   }
 
@@ -118,18 +139,27 @@ export default function AdminApplications() {
                 <td className="p-4 font-semibold text-gray-800">{app.amount}</td>
                 <td className="p-4">
                   <div className="font-mono text-gray-700">{app.voucher_ref}</div>
-                  {app.deposit_slip_url ? (
-                    <a
-                      href={fileHref(app.deposit_slip_url)}
-                      target="_blank"
-                      rel="noreferrer"
+                  {app.has_slip ? (
+                    <button
+                      type="button"
+                      onClick={() => openSlip(app)}
                       className="mt-1 inline-flex items-center gap-1 font-bold text-blue-600 hover:underline"
                     >
                       View Slip <RiExternalLinkLine size={13} />
-                    </a>
+                    </button>
                   ) : (
                     <span className="text-gray-400">No file attached</span>
                   )}
+                  {Array.from({ length: app.previous_slip_count || 0 }, (_, i) => (
+                    <button
+                      key={i}
+                      type="button"
+                      onClick={() => openSlip(app, i)}
+                      className="mt-1 block text-gray-500 hover:underline"
+                    >
+                      Rejected slip {i + 1}
+                    </button>
+                  ))}
                 </td>
                 <td className="p-4">
                   <span

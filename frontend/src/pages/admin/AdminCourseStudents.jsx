@@ -59,7 +59,7 @@ export default function AdminCourseStudents() {
                 <tr key={e.id} className="hover:bg-gray-50 transition">
                   <td className="py-3 px-4">
                     <p className="font-bold text-brand-navy">{e.full_name}</p>
-                    <p className="text-[10px] text-gray-400 font-mono">ID: OUSL/2026/SC-{8000 + e.user_id}</p>
+                    <p className="text-[10px] text-gray-400 font-mono">ID: {e.reg_id || '—'}</p>
                   </td>
                   <td className="py-3 px-4 text-gray-600">{e.email}</td>
                   <td className="py-3 px-4 text-gray-600">

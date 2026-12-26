@@ -1,4 +1,5 @@
 import mongoose from 'mongoose'
+import { DEFAULT_CENTRE } from '../lib/centres.js'
 
 const userSchema = new mongoose.Schema(
   {
@@ -9,7 +10,7 @@ const userSchema = new mongoose.Schema(
     password_hash: { type: String, required: true },
     preferred_language: { type: String, default: 'English' },
     // Limitation 5 Fix: Store regional centre on the student account
-    centre: { type: String, default: 'Nawala (Colombo)' },
+    centre: { type: String, default: DEFAULT_CENTRE },
     role: { type: String, enum: ['student', 'instructor', 'admin', 'superadmin'], default: 'student' },
     title: { type: String, default: '' },
     department: { type: String, default: '' },

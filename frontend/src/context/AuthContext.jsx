@@ -73,6 +73,14 @@ export function AuthProvider({ children }) {
     setAuth(updated)
   }
 
+  // Keeps the signed-in user in step after they change their own details
+  const updateUser = (changes) => {
+    if (!auth) return
+    const updated = { ...auth, user: { ...auth.user, ...changes } }
+    localStorage.setItem('auth', JSON.stringify(updated))
+    setAuth(updated)
+  }
+
   const logout = async () => {
     try {
       await api('/auth/logout', { method: 'POST' })
@@ -109,6 +117,7 @@ export function AuthProvider({ children }) {
         login,
         register,
         completePasswordChange,
+        updateUser,
         logout
       }}
     >

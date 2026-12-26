@@ -5,16 +5,18 @@ import Enrollment from '../models/Enrollment.js'
 import Payment from '../models/Payment.js'
 import { requireAuth } from '../middleware/auth.js'
 import { asyncHandler } from '../lib/asyncHandler.js'
-import { serialize } from '../lib/serialize.js'
+import { serializeApplication } from '../lib/serialize.js'
 import { str, randomDigits } from '../lib/text.js'
-import { upload, storedFileUrl, safeFileUrl, discardUpload } from '../lib/cloudinary.js'
+import { upload, storedFileUrl, discardUpload } from '../lib/cloudinary.js'
+import { normalizeCentre, centreOf } from '../lib/centres.js'
+import { dateInSriLanka, yearInSriLanka } from '../lib/dates.js'
 
 const router = Router()
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const DEFAULT_MODULES = ['Orientation & Induction', 'Module 1: Foundations', 'Module 2: Practical Lab', 'Final Assessment']
 
-const newAppRef = () => `OUSL-APP-2026-${randomDigits()}`
+const newAppRef = () => `OUSL-APP-${yearInSriLanka()}-${randomDigits()}`
 
 async function createWithUniqueRef(data) {
   for (let attempt = 0; attempt < 5; attempt++) {
@@ -29,7 +31,7 @@ async function createWithUniqueRef(data) {
 }
 
 // A rejected application is reused: it gets a new reference and goes back to Pending Verification.
-// The rejected slip link is kept in previous_slip_urls as a record.
+// The rejected slip is kept in previous_slip_urls as a record.
 async function resubmitApplication(application, data) {
   if (application.deposit_slip_url) {
     application.previous_slip_urls.push(application.deposit_slip_url)
@@ -84,10 +86,14 @@ router.post('/', upload.single('depositSlip'), asyncHandler(async (req, res) => 
   const nic = str(b.nic)
   const email = str(b.email).toLowerCase()
   const phone = str(b.phone)
-  const centre = str(b.centre) || (req.user && req.user.centre) || 'Nawala (Colombo)'
+  // The centre chosen on the form, or the one on the student's account
+  const centre = str(b.centre) ? normalizeCentre(b.centre) : centreOf(req.user)
 
-  if (!courseSlug || !fullName || !nic || !email || !phone || !centre) {
+  if (!courseSlug || !fullName || !nic || !email || !phone) {
     return refuse(400, 'Required application fields are missing.')
+  }
+  if (!centre) {
+    return refuse(400, 'Please choose a regional centre from the list.')
   }
   if (!EMAIL_REGEX.test(email)) {
     return refuse(400, 'Please provide a valid email address.')
@@ -124,8 +130,8 @@ router.post('/', upload.single('depositSlip'), asyncHandler(async (req, res) => 
   const courseTitle = course.title
   const amount = course.fee || 'Rs. 20,000'
   const paymentMethod = str(b.paymentMethod) || 'boc_voucher'
-  // An uploaded slip, or a plain web link; anything else (for example "javascript:...") is dropped
-  const depositSlipUrl = req.file ? storedFileUrl(req.file) : safeFileUrl(b.depositSlipUrl)
+  // A private reference to the uploaded file (never a link sent by the browser)
+  const depositSlipUrl = storedFileUrl(req.file)
 
   let application
   try {
@@ -166,7 +172,7 @@ router.post('/', upload.single('depositSlip'), asyncHandler(async (req, res) => 
       {
         user_id: userId,
         app_ref: application.app_ref,
-        date: new Date().toISOString().slice(0, 10),
+        date: dateInSriLanka(),
         amount,
         method: paymentMethod === 'online_card' ? 'BOC Online Card IPG' : 'Bank of Ceylon Nawala',
         deposit_slip_url: depositSlipUrl,
@@ -216,7 +222,7 @@ router.get('/my', requireAuth, asyncHandler(async (req, res) => {
     $or: [{ user_id: req.user.id }, { email: req.user.email }]
   }).sort({ _id: -1 }).lean()
 
-  res.json({ success: true, applications: apps.map(serialize) })
+  res.json({ success: true, applications: apps.map(serializeApplication) })
 }))
 
 // 3. GET /api/applications/:ref - one application (owner or admin only)
@@ -233,7 +239,7 @@ router.get('/:ref', requireAuth, asyncHandler(async (req, res) => {
     return res.status(404).json({ success: false, message: 'Application reference not found.' })
   }
 
-  res.json({ success: true, application: serialize(application) })
+  res.json({ success: true, application: serializeApplication(application) })
 }))
 
 export default router

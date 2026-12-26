@@ -17,12 +17,15 @@ import { Hero, Breadcrumb, Button } from '../components/ui'
 import { fileHref, isDownloadable } from '../lib/files'
 import { useAuth } from '../context/AuthContext'
 import { api } from '../lib/api'
+import { regionalCentres } from '../data/site'
 
 export default function StudentPortal() {
-  const { user, logout } = useAuth() || {}
+  const { user, logout, updateUser } = useAuth() || {}
   const [activeTab, setActiveTab] = useState('courses')
   const [dashboardData, setDashboardData] = useState(null)
   const [loading, setLoading] = useState(true)
+  const [editCentre, setEditCentre] = useState(false)
+  const [centreError, setCentreError] = useState('')
 
   useEffect(() => {
     let active = true
@@ -46,12 +49,24 @@ export default function StudentPortal() {
 
   const studentName = dashboardData?.profile?.name || user?.name || 'Saman Kumara'
   const studentEmail = dashboardData?.profile?.email || user?.email || 'student@ou.ac.lk'
-  const regId = dashboardData?.profile?.regId || `OUSL/2026/SC-${8000 + (user?.id || 1)}`
-  const regionalCentre = dashboardData?.profile?.centre || 'Colombo Regional Centre (Nawala)'
+  const regId = dashboardData?.profile?.regId || '—'
+  const regionalCentre = dashboardData?.profile?.centre || user?.centre || regionalCentres[0].name
 
   const enrolled = dashboardData?.enrolled || []
   const materials = dashboardData?.materials || []
   const payments = dashboardData?.payments || []
+
+  const saveCentre = async (centre) => {
+    setCentreError('')
+    try {
+      const res = await api('/student/centre', { method: 'PATCH', body: { centre } })
+      setDashboardData((d) => (d ? { ...d, profile: { ...d.profile, centre: res.centre } } : d))
+      updateUser?.({ centre: res.centre })
+      setEditCentre(false)
+    } catch (err) {
+      setCentreError(err.message)
+    }
+  }
 
   const handleDownload = (material) => {
     // Uploaded materials open their own file; demo entries without a real file keep the sample document
@@ -82,9 +97,35 @@ export default function StudentPortal() {
                 <p className="text-xs text-gray-300 mt-0.5">
                   Student Reg ID: <span className="font-mono font-bold text-brand-orange">{regId}</span> • {studentEmail}
                 </p>
-                <p className="text-xs text-gray-400">
-                  Regional Centre: <strong>{regionalCentre}</strong>
-                </p>
+                <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-gray-400">
+                  <label htmlFor="portal-centre">Regional Centre:</label>
+                  {editCentre ? (
+                    <select
+                      id="portal-centre"
+                      autoFocus
+                      value={regionalCentre}
+                      onChange={(e) => saveCentre(e.target.value)}
+                      className="rounded-lg border border-white/30 bg-white px-2 py-1 text-xs text-brand-navy"
+                    >
+                      {regionalCentres.map((r) => (
+                        <option key={r.id} value={r.name}>{r.name}</option>
+                      ))}
+                    </select>
+                  ) : (
+                    <strong>{regionalCentre}</strong>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditCentre(!editCentre)
+                      setCentreError('')
+                    }}
+                    className="font-bold text-brand-orange hover:underline"
+                  >
+                    {editCentre ? 'Cancel' : 'Change'}
+                  </button>
+                  {centreError && <span role="alert" className="font-semibold text-red-300">{centreError}</span>}
+                </div>
               </div>
             </div>
 

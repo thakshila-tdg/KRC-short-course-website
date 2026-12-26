@@ -133,10 +133,10 @@ All routes start with `/api`. Responses are JSON: `{ success, message, ... }`.
 | Applications | `POST /applications`, `GET /applications/my` (login), `GET /applications/:ref` (owner or admin) |
 | Inquiries | `POST /inquiries`, `GET /inquiries` (admin, super admin) |
 | Staff directory (public) | `GET /staff`, `GET /staff/:id` (instructors with a public profile) |
-| Student (login) | `GET /student/dashboard`, `/student/enrolled-courses`, `/student/payments`, `/student/materials` |
+| Student (login) | `GET /student/dashboard`, `/student/enrolled-courses`, `/student/payments`, `/student/materials`, `PATCH /student/centre` |
 | Resources | `GET /resources`, `GET /resources/download/:id` |
 | Preferences | `GET /preferences`, `POST /preferences` |
-| Staff (instructor, admin, super admin; permissions apply) | `/admin/dashboard`, `/admin/courses` (+ `/:slug`, `/:slug/students`, `/:slug/instructors`), `/admin/students`, `/admin/materials`, `/admin/announcements`, `/admin/grades`, `/admin/profile`, `/admin/profile/change-password` |
+| Staff (instructor, admin, super admin; permissions apply) | `/admin/dashboard`, `/admin/courses` (+ `/:slug`, `/:slug/students`, `/:slug/instructors`), `/admin/students`, `/admin/materials`, `/admin/announcements`, `/admin/grades`, `/admin/applications` (+ `/:id/slip`, `/:id/verify`), `/admin/profile`, `/admin/profile/change-password` |
 | Staff management | `GET/POST /admin/staff`, `PUT/DELETE /admin/staff/:id`, `POST /admin/staff/:id/reset-password` |
 
 ## Security notes
@@ -150,6 +150,10 @@ All routes start with `/api`. Responses are JSON: `{ success, message, ... }`.
   minute and 5 codes per hour for each account. Only a hash of the code is stored. Set `EMAIL_USER` and `EMAIL_PASS`
   (a Google app password) in `.env`. Without them, the code is printed in the backend terminal while developing;
   in production the endpoint answers that password reset is not available.
+- Deposit slips are private. They are stored in `uploads/private` (or as `authenticated` files on Cloudinary) and are
+  only sent to staff with the `application:view` permission by `GET /admin/applications/:id/slip`. API answers contain
+  `has_slip`, never the place where the file is stored. `/uploads/<name>` serves learning materials only.
+- The content of every upload is checked, not only its name and MIME type, before the file is stored.
 
 ## Demo behaviours to be aware of
 

@@ -8,6 +8,7 @@ import { requireAuth } from '../middleware/auth.js'
 import { loginRateLimiter, resetRateLimiter } from '../middleware/rateLimit.js'
 import { asyncHandler } from '../lib/asyncHandler.js'
 import { str } from '../lib/text.js'
+import { normalizeCentre, centreOf } from '../lib/centres.js'
 import { permissionsFor, isStaffRole } from '../config/permissions.js'
 import { sendPasswordResetCode, mailConfigured } from '../lib/mailer.js'
 
@@ -46,7 +47,7 @@ function publicUser(u) {
     email: u.email,
     phone: u.phone,
     nic: u.nic,
-    centre: u.centre || 'Nawala (Colombo)',
+    centre: centreOf(u),
     preferredLanguage: u.preferred_language,
     role: u.role,
     title: u.title || '',
@@ -74,6 +75,10 @@ router.post('/register', asyncHandler(async (req, res) => {
   if (password.length > 128) {
     return res.status(400).json({ success: false, message: 'Password must be at most 128 characters long.' })
   }
+  const centre = normalizeCentre(body.centre)
+  if (!centre) {
+    return res.status(400).json({ success: false, message: 'Please choose your regional centre.' })
+  }
 
   if (await User.exists({ email })) {
     return res.status(409).json({ success: false, message: 'An account with this email address already exists.' })
@@ -87,7 +92,7 @@ router.post('/register', asyncHandler(async (req, res) => {
       email,
       phone: str(body.phone),
       nic: str(body.nic),
-      centre: str(body.centre) || 'Nawala (Colombo)',
+      centre,
       password_hash: passwordHash,
       preferred_language: str(body.preferredLanguage) || 'English',
       role: 'student'
@@ -205,7 +210,7 @@ router.get('/me', requireAuth, (req, res) => {
       email: u.email,
       phone: u.phone,
       nic: u.nic,
-      centre: u.centre || 'Nawala (Colombo)',
+      centre: centreOf(u),
       preferredLanguage: u.preferred_language,
       role: u.role,
       title: u.title || '',
