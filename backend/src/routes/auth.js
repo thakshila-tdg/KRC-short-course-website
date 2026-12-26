@@ -5,11 +5,11 @@ import crypto from 'crypto'
 import User from '../models/User.js'
 import { config } from '../config/env.js'
 import { requireAuth } from '../middleware/auth.js'
-import { loginRateLimiter } from '../middleware/rateLimit.js'
+import { loginRateLimiter, resetRateLimiter } from '../middleware/rateLimit.js'
 import { asyncHandler } from '../lib/asyncHandler.js'
 import { str } from '../lib/text.js'
 import { permissionsFor, isStaffRole } from '../config/permissions.js'
-import { sendPasswordResetEmail } from '../lib/mailer.js'
+import { sendPasswordResetCode, mailConfigured } from '../lib/mailer.js'
 
 const router = Router()
 
@@ -216,39 +216,115 @@ router.get('/me', requireAuth, (req, res) => {
   })
 })
 
+// Password reset in three steps:
+//   forgot-password    { email }              emails a 6-digit code
+//   verify-reset-code  { email, code }        a correct code returns a one-time resetToken
+//   reset-password     { token, newPassword } saves the new password
+const CODE_MINUTES = 10
+const CODE_MAX_ATTEMPTS = 5 // wrong guesses allowed for one code
+const CODE_RESEND_MS = 60 * 1000 // wait before another code is sent
+const CODE_WINDOW_MS = 60 * 60 * 1000
+const CODE_MAX_PER_WINDOW = 5 // codes per account per hour
+
+// Only a keyed hash is stored, so the short code cannot be worked out from a copy of the database
+const codeHash = (userId, code) =>
+  crypto.createHmac('sha256', config.jwtSecret).update(`reset-code:${userId}:${code}`).digest('hex')
+
 // 5. POST /api/auth/forgot-password
-router.post('/forgot-password', asyncHandler(async (req, res) => {
+router.post('/forgot-password', resetRateLimiter, asyncHandler(async (req, res) => {
   const email = str((req.body || {}).email).toLowerCase()
-  if (!email) {
-    return res.status(400).json({ success: false, message: 'Email is required.' })
+  if (!EMAIL_REGEX.test(email)) {
+    return res.status(400).json({ success: false, message: 'Please provide a valid email address.' })
+  }
+  if (!mailConfigured && config.isProd) {
+    return res.status(503).json({ success: false, message: 'Password reset by email is not available right now. Please contact the regional centre.' })
   }
 
-  const token = crypto.randomBytes(32).toString('hex')
   const user = await User.findOne({ email })
+  const now = Date.now()
 
   if (user) {
-    user.reset_token_hash = sha256(token)
-    user.reset_token_expiry = new Date(Date.now() + 60 * 60 * 1000)
-    await user.save()
-    if (typeof sendPasswordResetEmail === 'function') {
-      await sendPasswordResetEmail(user.email, token, user.full_name).catch(() => {})
-    }
-    if (!config.isProd) {
-      console.log(`[Password reset] Token for ${email}: ${token}`)
+    const newWindow = !user.reset_code_window_start || now - user.reset_code_window_start.getTime() > CODE_WINDOW_MS
+    const sentCount = newWindow ? 0 : user.reset_code_sent_count
+    const tooSoon = user.reset_code_sent_at && now - user.reset_code_sent_at.getTime() < CODE_RESEND_MS
+
+    if (!tooSoon && sentCount < CODE_MAX_PER_WINDOW) {
+      const code = String(crypto.randomInt(0, 1000000)).padStart(6, '0')
+      user.reset_code_hash = codeHash(user._id, code)
+      user.reset_code_expiry = new Date(now + CODE_MINUTES * 60 * 1000)
+      user.reset_code_attempts = 0
+      user.reset_code_sent_at = new Date(now)
+      if (newWindow) user.reset_code_window_start = new Date(now)
+      user.reset_code_sent_count = sentCount + 1
+      await user.save()
+
+      if (mailConfigured) {
+        // Not awaited, so the answer does not wait for Gmail and reveal that the account exists
+        sendPasswordResetCode(user.email, code, CODE_MINUTES).catch((err) => {
+          console.error(`[Password reset] Email could not be sent: ${err.message}`)
+        })
+      } else {
+        console.log(`[Password reset] Email is not set up. Code for ${user.email}: ${code}`)
+      }
     }
   }
 
-  const response = {
+  // The same answer for every email address, so nobody can find out who has an account
+  res.json({
     success: true,
-    message: 'If an account exists with this email, password reset instructions have been generated.'
-  }
-  if (config.allowResetTokenInResponse) response.resetToken = token
-
-  res.json(response)
+    message: mailConfigured
+      ? 'If an account exists with this email, a 6-digit code has been sent. Please check your inbox and spam folder.'
+      : 'Test mode: email is not set up on this server. If the account exists, its code is shown in the backend terminal.',
+    resendAfter: CODE_RESEND_MS / 1000
+  })
 }))
 
-// 6. POST /api/auth/reset-password
-router.post('/reset-password', asyncHandler(async (req, res) => {
+// 6. POST /api/auth/verify-reset-code
+router.post('/verify-reset-code', resetRateLimiter, asyncHandler(async (req, res) => {
+  const b = req.body || {}
+  const email = str(b.email).toLowerCase()
+  const code = str(b.code)
+  const refuse = () =>
+    res.status(400).json({ success: false, message: 'The code is wrong or has expired. Check it, or request a new code.' })
+
+  if (!email || !/^\d{6}$/.test(code)) return refuse()
+
+  // Count the attempt first, in one database step, so parallel guesses cannot pass the limit
+  const user = await User.findOneAndUpdate(
+    {
+      email,
+      reset_code_hash: { $ne: null },
+      reset_code_expiry: { $gt: new Date() },
+      reset_code_attempts: { $lt: CODE_MAX_ATTEMPTS }
+    },
+    { $inc: { reset_code_attempts: 1 } },
+    { new: true }
+  )
+  if (!user) return refuse()
+
+  const expected = codeHash(user._id, code)
+  if (!crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(user.reset_code_hash))) return refuse()
+
+  // Correct: use up the code and give this browser a one-time token for the last step
+  const token = crypto.randomBytes(32).toString('hex')
+  const used = await User.findOneAndUpdate(
+    { _id: user._id, reset_code_hash: expected },
+    {
+      $set: {
+        reset_code_hash: null,
+        reset_code_expiry: null,
+        reset_token_hash: sha256(token),
+        reset_token_expiry: new Date(Date.now() + CODE_MINUTES * 60 * 1000)
+      }
+    }
+  )
+  if (!used) return refuse()
+
+  res.json({ success: true, message: 'Code confirmed. Choose a new password.', resetToken: token })
+}))
+
+// 7. POST /api/auth/reset-password
+router.post('/reset-password', resetRateLimiter, asyncHandler(async (req, res) => {
   const token = str((req.body || {}).token)
   const newPassword = typeof (req.body || {}).newPassword === 'string' ? req.body.newPassword : ''
 
@@ -264,10 +340,10 @@ router.post('/reset-password', asyncHandler(async (req, res) => {
 
   const user = await User.findOne({ reset_token_hash: sha256(token) })
   if (!user) {
-    return res.status(400).json({ success: false, message: 'Invalid or expired password reset token.' })
+    return res.status(400).json({ success: false, message: 'This password reset has expired. Please request a new code.' })
   }
   if (!user.reset_token_expiry || user.reset_token_expiry.getTime() < Date.now()) {
-    return res.status(400).json({ success: false, message: 'Password reset token has expired.' })
+    return res.status(400).json({ success: false, message: 'This password reset has expired. Please request a new code.' })
   }
 
   user.password_hash = await bcrypt.hash(newPassword, 12)
@@ -284,7 +360,7 @@ router.post('/reset-password', asyncHandler(async (req, res) => {
   })
 }))
 
-// 7. POST /api/auth/change-password
+// 8. POST /api/auth/change-password
 router.post('/change-password', requireAuth, asyncHandler(async (req, res) => {
   const b = req.body || {}
   const currentPassword = typeof b.currentPassword === 'string' ? b.currentPassword : ''

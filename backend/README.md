@@ -128,7 +128,7 @@ All routes start with `/api`. Responses are JSON: `{ success, message, ... }`.
 | Area | Routes |
 |---|---|
 | Health | `GET /health` |
-| Auth | `POST /auth/register`, `POST /auth/login`, `POST /auth/logout`, `GET /auth/me`, `POST /auth/change-password`, `POST /auth/forgot-password`, `POST /auth/reset-password` |
+| Auth | `POST /auth/register`, `POST /auth/login`, `POST /auth/logout`, `GET /auth/me`, `POST /auth/change-password`, `POST /auth/forgot-password`, `POST /auth/verify-reset-code`, `POST /auth/reset-password` |
 | Courses (public) | `GET /courses` (filters: `category`, `mode`, `q`, `sort`), `GET /courses/:slug` |
 | Applications | `POST /applications`, `GET /applications/my` (login), `GET /applications/:ref` (owner or admin) |
 | Inquiries | `POST /inquiries`, `GET /inquiries` (admin, super admin) |
@@ -146,14 +146,11 @@ All routes start with `/api`. Responses are JSON: `{ success, message, ... }`.
 - Five wrong passwords lock an account for 15 minutes. Requests are rate limited.
 - All database access goes through Mongoose (no string-built queries).
 - `.env` is never committed. The server refuses to start if `MONGODB_URI` or `JWT_SECRET` are missing or still placeholders.
-- `DEV_RESET_TOKEN_IN_RESPONSE=true` is a **demo-only** switch: the forgot-password endpoint also returns the
-  reset token so the demo reset page works without an email service. It is ignored when `NODE_ENV=production`.
-  A real deployment needs an email service (for example Nodemailer) to send the token instead.
+- Forgotten passwords are reset with a 6-digit code sent by email: valid for 10 minutes, 5 wrong guesses, one code per
+  minute and 5 codes per hour for each account. Only a hash of the code is stored. Set `EMAIL_USER` and `EMAIL_PASS`
+  (a Google app password) in `.env`. Without them, the code is printed in the backend terminal while developing;
+  in production the endpoint answers that password reset is not available.
 
 ## Demo behaviours to be aware of
 
-- Applications are marked "Verified" automatically (payments are not checked against a real bank).
-- Admin "materials" store a name, size and link only; there is no file upload.
 - `GET /resources/download/:id` returns a small placeholder PDF.
-- The public course pages in the frontend read `coursesData.js`, while the admin course editor changes the
-  database, so admin edits do not appear on the public pages unless the frontend is switched to `GET /api/courses`.
