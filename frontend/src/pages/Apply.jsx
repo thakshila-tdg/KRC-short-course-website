@@ -44,7 +44,7 @@ export default function Apply() {
   const [appId, setAppId] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState('')
-  const [slipFile, setSlipFile] = useState(null) // optional photo or scan of the bank deposit slip
+  const [slipFile, setSlipFile] = useState(null) // photo or scan of the bank deposit slip (required)
   const [slipError, setSlipError] = useState('')
 
   useEffect(() => {
@@ -495,10 +495,11 @@ export default function Apply() {
                     />
                     <div className="mt-4">
                       <label htmlFor="depositSlip" className="block text-xs font-bold text-gray-700 mb-1.5">
-                        Deposit slip photo or scan (optional, JPG, PNG or PDF, up to 5 MB)
+                        Deposit slip photo or scan * (JPG, PNG or PDF, up to 5 MB)
                       </label>
                       <input
                         id="depositSlip"
+                        required
                         name="depositSlip"
                         type="file"
                         accept=".jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf"
