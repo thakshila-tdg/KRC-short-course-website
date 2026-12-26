@@ -98,6 +98,10 @@ router.post('/', upload.single('depositSlip'), asyncHandler(async (req, res) => 
   if (!EMAIL_REGEX.test(email)) {
     return refuse(400, 'Please provide a valid email address.')
   }
+  // An admin needs the slip to verify the payment
+  if (!req.file) {
+    return refuse(400, 'Please upload a photo or scan of your bank deposit slip.')
+  }
 
   // Limitation 5 Fix: Block duplicate applications before creating payment records
   // (a rejected applicant may apply again)

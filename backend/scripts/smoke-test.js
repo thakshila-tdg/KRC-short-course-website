@@ -41,6 +41,16 @@ async function callForm(method, route, form, { token } = {}) {
   const data = await res.json().catch(() => null)
   return { status: res.status, data, headers: res.headers }
 }
+
+// A one-pixel PNG, used as the deposit slip of the test applications
+const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64')
+function applyWithSlip(fields) {
+  const form = new FormData()
+  for (const [key, value] of Object.entries(fields)) form.append(key, value)
+  form.append('depositSlip', new Blob([png], { type: 'image/png' }), 'slip.png')
+  return callForm('POST', '/applications', form)
+}
+
 function expect(condition, message) {
   if (!condition) throw new Error(message)
 }
@@ -240,7 +250,7 @@ await check('Deposit verification: apply, verify, reject, apply again, bad input
     courseSlug: slug, fullName: 'Smoke Test Applicant', nic: `SMOKE${stamp}`,
     email: `smoke-app-${stamp}@example.com`, phone: '0771234567', centre: 'Kandy'
   }
-  const applied = await call('POST', '/applications', { body: applicant })
+  const applied = await applyWithSlip(applicant)
   expect(applied.status === 201, `apply status ${applied.status}`)
 
   const list = await call('GET', '/admin/applications', { token: adminToken })
@@ -259,11 +269,11 @@ await check('Deposit verification: apply, verify, reject, apply again, bad input
   const back = await call('PATCH', `/admin/applications/${mine.id}/verify`, { token: adminToken, body: { status: 'Rejected' } })
   expect(back.status === 200 && back.data.application.status === 'Rejected', `reject status ${back.status}`)
 
-  const stranger = await call('POST', '/applications', { body: { ...applicant, email: `smoke-other-${stamp}@example.com` } })
+  const stranger = await applyWithSlip({ ...applicant, email: `smoke-other-${stamp}@example.com` })
   expect(stranger.status === 409, `another email reusing a rejected NIC gave ${stranger.status}`)
-  const again = await call('POST', '/applications', { body: applicant })
+  const again = await applyWithSlip(applicant)
   expect(again.status === 201 && again.data.appRef !== applied.data.appRef, `apply again after rejection gave ${again.status}`)
-  const twice = await call('POST', '/applications', { body: applicant })
+  const twice = await applyWithSlip(applicant)
   expect(twice.status === 409, `second pending application gave ${twice.status}`)
 })
 
@@ -286,11 +296,10 @@ await check('Inquiries: admin resolves with a reply; a student cannot (403)', as
   expect(ok.status === 200 && ok.data.inquiry.status === 'Resolved' && ok.data.inquiry.admin_reply === 'Handled by smoke test.', `resolve status ${ok.status}`)
 })
 
-await check('Deposit slip upload: private for staff only, fake images refused, links ignored', async () => {
+await check('Deposit slip upload: private for staff only, fake images and missing slips refused', async () => {
   const stamp = Date.now()
   const course = await call('GET', '/courses?limit=1')
   const slug = course.data.courses[0].slug
-  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64')
   const makeForm = (tag, file) => {
     const f = new FormData()
     f.append('courseSlug', slug)
@@ -311,15 +320,13 @@ await check('Deposit slip upload: private for staff only, fake images refused, l
   expect(disguised.status === 400 && /not a real/i.test(disguised.data.message), `web page named .png gave ${disguised.status}`)
   const fake = new FormData()
   for (const [k, v] of [['courseSlug', slug], ['fullName', 'Smoke Test Applicant'], ['nic', `SMOKE${stamp}c`], ['email', `smoke-slip-${stamp}c@example.com`], ['phone', '0771234567'], ['centre', 'Kandy'], ['depositSlipUrl', 'javascript:alert(1)']]) fake.append(k, v)
-  const dropped = await callForm('POST', '/applications', fake)
-  expect(dropped.status === 201, `link application status ${dropped.status}`)
+  const noFile = await callForm('POST', '/applications', fake)
+  expect(noFile.status === 400 && /deposit slip/i.test(noFile.data.message), `application with a link instead of a file gave ${noFile.status}`)
 
   const list = await call('GET', '/admin/applications', { token: adminToken })
   const withSlip = list.data.applications.find((a) => a.app_ref === good.data.appRef)
   expect(withSlip && withSlip.has_slip === true, 'the slip was not stored')
   expect(!('deposit_slip_url' in withSlip) && !('previous_slip_urls' in withSlip), 'the slip location must not be in the response')
-  const noSlip = list.data.applications.find((a) => a.app_ref === dropped.data.appRef)
-  expect(noSlip && noSlip.has_slip === false, 'a slip link sent by the browser should have been ignored')
   const openSlip = (token) =>
     fetch(`${BASE}/admin/applications/${withSlip.id}/slip`, { headers: token ? { Authorization: `Bearer ${token}` } : {} })
   const file = await openSlip(adminToken)
