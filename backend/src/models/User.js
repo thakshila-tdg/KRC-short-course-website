@@ -21,6 +21,13 @@ const userSchema = new mongoose.Schema(
     created_by: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
     failed_login_attempts: { type: Number, default: 0 },
     lockout_until: { type: Date, default: null },
+    // Password reset: a 6-digit code is emailed first; a correct code is exchanged for a one-time token
+    reset_code_hash: { type: String, default: null },
+    reset_code_expiry: { type: Date, default: null },
+    reset_code_attempts: { type: Number, default: 0 },
+    reset_code_sent_at: { type: Date, default: null },
+    reset_code_window_start: { type: Date, default: null },
+    reset_code_sent_count: { type: Number, default: 0 },
     reset_token_hash: { type: String, default: null },
     reset_token_expiry: { type: Date, default: null }
   },

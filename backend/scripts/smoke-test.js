@@ -183,6 +183,12 @@ await check('POST /inquiries creates a ticket', async () => {
 await check('POST /auth/forgot-password answers successfully', async () => {
   const { status, data } = await call('POST', '/auth/forgot-password', { body: { email: process.env.SEED_STUDENT_EMAIL } })
   expect(status === 200 && data.success, `status ${status}`)
+  expect(data.resetToken === undefined && data.code === undefined, 'the reset code must never be in the response')
+})
+
+await check('POST /auth/verify-reset-code refuses a badly formed code', async () => {
+  const { status, data } = await call('POST', '/auth/verify-reset-code', { body: { email: process.env.SEED_STUDENT_EMAIL, code: 'abc' } })
+  expect(status === 400 && !data.resetToken, `status ${status}`)
 })
 
 // ---- Role-based access checks (run only when the demo accounts exist) ----

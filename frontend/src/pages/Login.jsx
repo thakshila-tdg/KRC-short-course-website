@@ -2,8 +2,8 @@ import { useState } from 'react'
 import { Link, useNavigate, useLocation } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { Button } from '../components/ui'
-import { RiLockPasswordFill, RiMailFill, RiCloseLine } from 'react-icons/ri'
-import { api } from '../lib/api'
+import ForgotPassword from '../components/ForgotPassword'
+import { RiLockPasswordFill, RiMailFill } from 'react-icons/ri'
 import { destinationAfterLogin } from '../lib/permissions'
 
 export default function Login() {
@@ -14,14 +14,7 @@ export default function Login() {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
 
-  // Forgot password modal state
   const [showForgot, setShowForgot] = useState(false)
-  const [forgotEmail, setForgotEmail] = useState('')
-  const [forgotStep, setForgotStep] = useState(1) // 1: enter email, 2: enter new password
-  const [resetToken, setResetToken] = useState('')
-  const [newPassword, setNewPassword] = useState('')
-  const [forgotMsg, setForgotMsg] = useState({ text: '', isError: false })
-  const [forgotBusy, setForgotBusy] = useState(false)
 
   const submit = async (e) => {
     e.preventDefault()
@@ -36,51 +29,6 @@ export default function Login() {
       setError(err.message || 'Invalid email or password. Please try again.')
     } finally {
       setBusy(false)
-    }
-  }
-
-  const handleForgotSubmit = async (e) => {
-    e.preventDefault()
-    setForgotBusy(true)
-    setForgotMsg({ text: '', isError: false })
-    try {
-      const res = await api('/auth/forgot-password', {
-        method: 'POST',
-        body: { email: forgotEmail }
-      })
-      if (res.resetToken) {
-        setResetToken(res.resetToken)
-        setForgotStep(2)
-        setForgotMsg({ text: 'Reset token generated! Enter your new password below.', isError: false })
-      } else {
-        setForgotMsg({ text: res.message || 'Reset instructions generated.', isError: false })
-      }
-    } catch (err) {
-      setForgotMsg({ text: err.message || 'Failed to process request.', isError: true })
-    } finally {
-      setForgotBusy(false)
-    }
-  }
-
-  const handleResetSubmit = async (e) => {
-    e.preventDefault()
-    setForgotBusy(true)
-    setForgotMsg({ text: '', isError: false })
-    try {
-      const res = await api('/auth/reset-password', {
-        method: 'POST',
-        body: { token: resetToken, newPassword }
-      })
-      setForgotMsg({ text: res.message || 'Password reset successfully! You may now sign in.', isError: false })
-      setForm({ email: forgotEmail, password: newPassword })
-      setTimeout(() => {
-        setShowForgot(false)
-        setForgotStep(1)
-      }, 2000)
-    } catch (err) {
-      setForgotMsg({ text: err.message || 'Failed to reset password.', isError: true })
-    } finally {
-      setForgotBusy(false)
     }
   }
 
@@ -128,13 +76,10 @@ export default function Login() {
                 </label>
                 <button
                   type="button"
-                  onClick={() => {
-                    setShowForgot(true)
-                    setForgotEmail(form.email || '')
-                  }}
+                  onClick={() => setShowForgot(true)}
                   className="text-[11px] text-brand-red hover:underline font-semibold"
                 >
-                  Forgot?
+                  Forgot password?
                 </button>
               </div>
               <div className="relative">
@@ -188,84 +133,15 @@ export default function Login() {
         </div>
       </div>
 
-      {/* Forgot Password Modal */}
       {showForgot && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-md rounded-3xl bg-white p-6 md:p-8 shadow-2xl relative">
-            <button
-              type="button"
-              onClick={() => {
-                setShowForgot(false)
-                setForgotStep(1)
-                setForgotMsg({ text: '', isError: false })
-              }}
-              className="absolute right-5 top-5 text-gray-400 hover:text-gray-600"
-            >
-              <RiCloseLine size={24} />
-            </button>
-
-            <h3 className="text-lg font-bold text-brand-navy">Reset Your Password</h3>
-            <p className="text-xs text-gray-500 mt-1">
-              Enter your registered email address to receive a password reset token.
-            </p>
-
-            {forgotStep === 1 ? (
-              <form onSubmit={handleForgotSubmit} className="mt-4 space-y-4">
-                <div>
-                  <label className="block text-xs font-semibold text-gray-700 mb-1">Registered Email</label>
-                  <input
-                    type="email"
-                    required
-                    value={forgotEmail}
-                    onChange={(e) => setForgotEmail(e.target.value)}
-                    placeholder="you@example.com"
-                    className="w-full rounded-xl border border-gray-300 p-2.5 text-xs text-gray-800 outline-none focus:border-brand-navy"
-                  />
-                </div>
-                {forgotMsg.text && (
-                  <p className={`text-xs font-semibold ${forgotMsg.isError ? 'text-brand-red' : 'text-emerald-600'}`}>
-                    {forgotMsg.text}
-                  </p>
-                )}
-                <Button disabled={forgotBusy} className="w-full text-xs py-3">
-                  {forgotBusy ? 'Generating Token...' : 'Generate Reset Token'}
-                </Button>
-              </form>
-            ) : (
-              <form onSubmit={handleResetSubmit} className="mt-4 space-y-4">
-                <div>
-                  <label className="block text-xs font-semibold text-gray-700 mb-1">Reset Token</label>
-                  <input
-                    type="text"
-                    required
-                    value={resetToken}
-                    onChange={(e) => setResetToken(e.target.value)}
-                    className="w-full rounded-xl border border-gray-300 p-2.5 text-xs font-mono text-gray-800 outline-none focus:border-brand-navy"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-gray-700 mb-1">New Password</label>
-                  <input
-                    type="password"
-                    required
-                    placeholder="•••••••• (min 6 characters)"
-                    value={newPassword}
-                    onChange={(e) => setNewPassword(e.target.value)}
-                    className="w-full rounded-xl border border-gray-300 p-2.5 text-xs text-gray-800 outline-none focus:border-brand-navy"
-                  />
-                </div>
-                {forgotMsg.text && (
-                  <p className={`text-xs font-semibold ${forgotMsg.isError ? 'text-brand-red' : 'text-emerald-600'}`}>
-                    {forgotMsg.text}
-                  </p>
-                )}
-                <Button disabled={forgotBusy} className="w-full text-xs py-3">
-                  {forgotBusy ? 'Resetting Password...' : 'Set New Password'}
-                </Button>
-              </form>
-            )}
-          </div>
-        </div>
+        <ForgotPassword
+          initialEmail={form.email}
+          onClose={() => setShowForgot(false)}
+          onDone={(email) => {
+            setForm({ email, password: '' })
+            setError('')
+          }}
+        />
       )}
     </main>
   )
