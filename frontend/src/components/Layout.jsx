@@ -22,6 +22,7 @@ import { mainNav, topLinks, footerAbout, footerLinksPrimary, footerLinksSecondar
 import { Button } from './ui'
 import { useLanguage } from '../context/LanguageContext'
 import { useAuth } from '../context/AuthContext'
+import { isStaff, roleLabel } from '../lib/permissions'
 
 function getInitials(name) {
   if (!name) return 'U'
@@ -97,12 +98,12 @@ function UserDropdown({ user, onLogout, variant = 'dark' }) {
             </p>
             <p className="text-[10px] text-gray-500 truncate">{user?.email}</p>
             <span className="mt-1 inline-block rounded-md bg-brand-mist px-2 py-0.5 text-[9px] font-extrabold uppercase tracking-wider text-brand-navy border border-brand-navy/10">
-              {user?.role === 'admin' ? 'Lecturer' : 'Student'}
+              {roleLabel(user?.role)}
             </span>
           </div>
 
           <div className="py-1">
-            {user?.role === 'admin' ? (
+            {isStaff(user) ? (
               <Link
                 to="/admin/dashboard"
                 role="menuitem"
@@ -110,7 +111,7 @@ function UserDropdown({ user, onLogout, variant = 'dark' }) {
                 className="flex items-center gap-2 px-3.5 py-2 text-xs font-semibold text-gray-700 hover:bg-brand-mist hover:text-brand-navy transition"
               >
                 <RiDashboardLine size={15} className="text-brand-orange shrink-0" />
-                <span>Lecturer Dashboard</span>
+                <span>Staff Dashboard</span>
               </Link>
             ) : (
               <Link
@@ -257,12 +258,12 @@ const TopBar = () => {
           <div className="h-3.5 w-px bg-white/20" />
 
           <div className="flex items-center gap-2.5">
-            {user?.role === 'admin' ? (
+            {isStaff(user) ? (
               <Link
                 to="/admin/dashboard"
                 className="inline-flex items-center gap-1.5 rounded-lg bg-white/10 border border-white/15 px-3 py-1 text-[11px] font-bold text-white hover:bg-brand-orange hover:border-brand-orange transition whitespace-nowrap"
               >
-                Lecturer Dashboard
+                Staff Dashboard
               </Link>
             ) : (
               <Link
@@ -414,9 +415,9 @@ const Header = () => {
               <Button to="/apply" variant="primary" onClick={() => setOpen(false)}>
                 {t('applyForShortCourse')}
               </Button>
-              {user?.role === 'admin' ? (
+              {isStaff(user) ? (
                 <Button to="/admin/dashboard" variant="navy" onClick={() => setOpen(false)}>
-                  Lecturer Dashboard
+                  Staff Dashboard
                 </Button>
               ) : (
                 <Button to="/student/portal" variant="navy" onClick={() => setOpen(false)}>
