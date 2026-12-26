@@ -40,6 +40,7 @@ export const config = {
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean),
-  // Demo helper only; can never be enabled in production
-  allowResetTokenInResponse: !isProd && process.env.DEV_RESET_TOKEN_IN_RESPONSE === 'true'
+  // Gmail account used to send emails (optional while developing)
+  emailUser: (process.env.EMAIL_USER || '').trim(),
+  emailPass: (process.env.EMAIL_PASS || '').replace(/\s/g, '') // Google shows app passwords with spaces
 }

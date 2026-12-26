@@ -8,19 +8,26 @@ const userSchema = new mongoose.Schema(
     nic: { type: String, default: '' },
     password_hash: { type: String, required: true },
     preferred_language: { type: String, default: 'English' },
+    // Limitation 5 Fix: Store regional centre on the student account
+    centre: { type: String, default: 'Nawala (Colombo)' },
     role: { type: String, enum: ['student', 'instructor', 'admin', 'superadmin'], default: 'student' },
-    // Staff profile (shown on the public Staff page when public_profile is true)
     title: { type: String, default: '' },
     department: { type: String, default: '' },
     qualifications: { type: String, default: '' },
     bio: { type: String, default: '' },
     photo_url: { type: String, default: '' },
     public_profile: { type: Boolean, default: false },
-    // Accounts created by staff start with a temporary password that must be changed
     must_change_password: { type: Boolean, default: false },
     created_by: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
     failed_login_attempts: { type: Number, default: 0 },
     lockout_until: { type: Date, default: null },
+    // Password reset: a 6-digit code is emailed first; a correct code is exchanged for a one-time token
+    reset_code_hash: { type: String, default: null },
+    reset_code_expiry: { type: Date, default: null },
+    reset_code_attempts: { type: Number, default: 0 },
+    reset_code_sent_at: { type: Date, default: null },
+    reset_code_window_start: { type: Date, default: null },
+    reset_code_sent_count: { type: Number, default: 0 },
     reset_token_hash: { type: String, default: null },
     reset_token_expiry: { type: Date, default: null }
   },

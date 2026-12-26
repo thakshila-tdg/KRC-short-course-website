@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../../lib/api'
+import { invalidateCourses } from '../../hooks/useCourses'
 import { useAuth } from '../../context/AuthContext'
 import {
   RiAddLine, RiPencilLine, RiDeleteBinLine, RiCloseLine, RiCheckLine,
@@ -101,6 +102,7 @@ export default function AdminCourses() {
         setMsg('Course updated successfully.')
       }
       loadCourses()
+      invalidateCourses() // public pages must load the new data
       setTimeout(closeModal, 1200)
     } catch (e) {
       setMsg(e.message)
@@ -114,6 +116,7 @@ export default function AdminCourses() {
     try {
       await api(`/admin/courses/${selected.slug}`, { method: 'DELETE' })
       loadCourses()
+      invalidateCourses()
       closeModal()
     } catch (e) {
       setMsg(e.message)
@@ -127,6 +130,7 @@ export default function AdminCourses() {
     try {
       await api(`/admin/courses/${selected.slug}/instructors`, { method: 'PUT', body: { instructorIds: pickedIds } })
       loadCourses()
+      invalidateCourses()
       closeModal()
     } catch (e) {
       setMsg(e.message)

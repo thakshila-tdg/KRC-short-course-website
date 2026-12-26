@@ -14,6 +14,7 @@ import {
   RiExternalLinkLine
 } from 'react-icons/ri'
 import { Hero, Breadcrumb, Button } from '../components/ui'
+import { fileHref, isDownloadable } from '../lib/files'
 import { useAuth } from '../context/AuthContext'
 import { api } from '../lib/api'
 
@@ -52,9 +53,13 @@ export default function StudentPortal() {
   const materials = dashboardData?.materials || []
   const payments = dashboardData?.payments || []
 
-  const handleDownload = (materialName) => {
-    // Stream document download from backend resource endpoint
-    window.open('/api/resources/download/prospectus-2026', '_blank')
+  const handleDownload = (material) => {
+    // Uploaded materials open their own file; demo entries without a real file keep the sample document
+    if (isDownloadable(material.file_path)) {
+      window.open(fileHref(material.file_path), '_blank', 'noopener')
+    } else {
+      window.open('/api/resources/download/prospectus-2026', '_blank')
+    }
   }
 
   return (
@@ -236,7 +241,7 @@ export default function StudentPortal() {
               <div className="flex flex-col items-center justify-center py-16 text-center">
                 <RiDownload2Fill size={40} className="text-gray-200 mb-3" />
                 <p className="text-sm font-semibold text-brand-navy mb-1">No study materials available yet</p>
-                <p className="text-xs text-gray-500">Materials will appear here once you are enrolled in a course.</p>
+                <p className="text-xs text-gray-500">Materials will appear here once your payment is verified and your enrollment is active.</p>
               </div>
             ) : (
               <div className="divide-y divide-gray-100">
@@ -254,7 +259,7 @@ export default function StudentPortal() {
                       </div>
                     </div>
                     <button
-                      onClick={() => handleDownload(m.name)}
+                      onClick={() => handleDownload(m)}
                       className="flex items-center gap-1.5 rounded-xl border border-gray-300 bg-white px-4 py-2 text-xs font-bold text-brand-navy hover:bg-gray-100 transition"
                     >
                       <RiDownload2Fill size={16} /> Download File

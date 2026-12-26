@@ -1,10 +1,11 @@
-import express from 'express'
+﻿import express from 'express'
 import cors from 'cors'
 import helmet from 'helmet'
 import cookieParser from 'cookie-parser'
 import mongoose from 'mongoose'
 import { config } from './config/env.js'
 import { connectDb } from './config/db.js'
+import { checkMail } from './lib/mailer.js'
 import { authenticate, enforcePasswordChange } from './middleware/auth.js'
 import { apiRateLimiter } from './middleware/rateLimit.js'
 import { errorHandler, notFoundHandler } from './middleware/errorHandler.js'
@@ -37,6 +38,7 @@ app.use(cors({
 }))
 
 app.use(express.json({ limit: '1mb' }))
+app.use('/uploads', express.static('uploads'))
 app.use(cookieParser())
 app.use('/api', apiRateLimiter)
 app.use(authenticate)
@@ -79,6 +81,7 @@ await connectDb()
 const server = app.listen(config.port, () => {
   console.log(`OUSL Backend API listening at http://localhost:${config.port}`)
   console.log(`Health check: http://localhost:${config.port}/api/health`)
+  checkMail()
 })
 
 server.on('error', (err) => {
@@ -91,3 +94,4 @@ server.on('error', (err) => {
 })
 
 export default app
+

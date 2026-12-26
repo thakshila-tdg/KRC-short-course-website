@@ -10,9 +10,10 @@ const inquirySchema = new mongoose.Schema(
     centre: { type: String, default: '' },
     subject: { type: String, required: true },
     message: { type: String, required: true },
-    status: { type: String, default: 'Open' }
+    status: { type: String, enum: ['Open', 'In Progress', 'Resolved'], default: 'Open' },
+    admin_reply: { type: String, default: '' }
   },
-  { timestamps: { createdAt: 'created_at', updatedAt: false } }
+  { timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' } }
 )
 
 export default mongoose.model('Inquiry', inquirySchema)

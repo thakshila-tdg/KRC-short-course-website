@@ -3,14 +3,6 @@
  *
  *   npm run seed             adds anything that is missing (safe to run again)
  *   npm run seed -- --reset  also overwrites the courses with the frontend data
- *
- * The course catalogue is read from frontend/src/data/coursesData.js, so the
- * frontend folder must exist in the repository.
- * Accounts created (emails and passwords come from backend/.env, SEED_* variables):
- *   SEED_SUPERADMIN_*  required - the only way a super admin account is ever created
- *   SEED_ADMIN_*       optional demo admin
- *   SEED_INSTRUCTOR_*  optional demo instructor (assigned to two demo courses)
- *   SEED_STUDENT_*     optional demo student with sample enrollments, grades, payments
  */
 import bcrypt from 'bcryptjs'
 import fs from 'fs'
@@ -49,6 +41,13 @@ async function seedCourses() {
   const courses = await loadCourseData()
 
   const operations = courses.map((c, index) => {
+    // Limitation 7 Fix: Refresh outdated intake dates to active upcoming intakes
+    const rawIntake = c.intake || ''
+    const refreshedIntake =
+      /2024|2025|January 2026|February 2026|March 2026|April 2026|May 2026|June 2026|July 2026|August 2026|September 2026|October 2026|November 2026/i.test(rawIntake)
+        ? 'January / February 2027 Intake (Open)'
+        : (rawIntake || 'January / February 2027 Intake (Open)')
+
     const { slug, ...fields } = {
       order: c.id || index + 1,
       slug: c.slug,
@@ -61,7 +60,7 @@ async function seedCourses() {
       duration: c.duration || '',
       mode: c.mode || 'Blended',
       language: c.language || 'English',
-      intake: c.intake || '',
+      intake: refreshedIntake,
       featured: Boolean(c.featured),
       image: c.image || '',
       fallback_image: c.fallbackImage || '',
@@ -86,7 +85,7 @@ async function seedCourses() {
 
   await Course.bulkWrite(operations)
   const total = await Course.countDocuments()
-  console.log(`  courses in database: ${total} (${RESET ? 'overwritten from frontend data' : 'missing ones added'})`)
+  console.log(`  courses in database: ${total} (${RESET ? 'overwritten from frontend data with refreshed intakes' : 'missing ones added'})`)
 }
 
 async function ensureUser({ email, password, full_name, phone, nic, role, ...profile }) {
@@ -102,7 +101,7 @@ async function ensureUser({ email, password, full_name, phone, nic, role, ...pro
     nic,
     role,
     ...profile,
-    must_change_password: false, // demo accounts can be used straight away
+    must_change_password: false,
     password_hash: await bcrypt.hash(password, 12)
   })
   console.log(`  + ${role} created: ${email}`)
@@ -119,7 +118,7 @@ async function seedDemoData(student, admin) {
     {
       course: marketing,
       fallbackTitle: 'Short Course in Marketing Analytics (Online)',
-      code: 'SC-MA-2026',
+      code: 'SC-MA-2027',
       faculty: 'Faculty of Management Studies',
       progress: 68,
       nextSession: 'Saturday, 10:00 AM - 1:00 PM (Zoom Live)',
@@ -134,16 +133,16 @@ async function seedDemoData(student, admin) {
         { name: 'Unit 1: Foundations of Marketing Analytics Study Pack.pdf', size: '4.2 MB', file_path: '/docs/materials/marketing-pack-1.pdf' },
         { name: 'Unit 2: Customer Segmentation & Clustering Datasets.zip', size: '12.8 MB', file_path: '/docs/materials/customer-datasets.zip' }
       ],
-      payment: { ref: 'BOC-NWL-7417821-891', date: '2026-10-12', amount: 'Rs. 20,000', method: 'Bank of Ceylon Nawala' },
+      payment: { ref: 'BOC-NWL-7417821-891', date: '2026-12-01', amount: 'Rs. 20,000', method: 'Bank of Ceylon Nawala' },
       grade: { assignment: 'Continuous Assessment 1 (Quiz)', marks: 88, grade: 'A', remarks: 'Strong grasp of foundational marketing metrics.' }
     },
     {
       course: python,
       fallbackTitle: 'Short Course in Python for Beginners',
-      code: 'SC-PY-2026',
+      code: 'SC-PY-2027',
       faculty: 'Faculty of Engineering Technology',
       progress: 35,
-      nextSession: 'Sunday, 9:00 AM - 1:00 PM (Lab 02, Nawala CRC)',
+      nextSession: 'Sunday, 9:00 AM - 1:00 PM (Lab 02, Kandy CRC)',
       coordinator: 'Ms. Sachini De Alwis',
       modules: [
         'Python Syntax & Data Structures',
@@ -155,7 +154,7 @@ async function seedDemoData(student, admin) {
         { name: 'Python Lab Sheet 03: Control Structures & Loops.pdf', size: '1.8 MB', file_path: '/docs/materials/python-lab-03.pdf' },
         { name: 'Day School Recorded Lecture 04: Functional Programming.mp4', size: '142 MB', file_path: '/docs/materials/lecture-04.mp4' }
       ],
-      payment: { ref: 'BOC-NWL-7417821-654', date: '2026-08-28', amount: 'Rs. 22,500', method: 'BOC Online Card IPG' },
+      payment: { ref: 'BOC-NWL-7417821-654', date: '2026-11-28', amount: 'Rs. 22,500', method: 'BOC Online Card IPG' },
       grade: { assignment: 'Lab Practical 01: Python Basics', marks: 94, grade: 'A+', remarks: 'Clean syntax and modular program structure.' }
     }
   ]
@@ -218,14 +217,14 @@ async function seedAnnouncements(admin) {
   const python = await Course.findOne({ title: /python for beginners/i }).select('slug').lean()
   const items = [
     {
-      title: 'Orientation Day School for Batch 2026',
+      title: 'Orientation Day School for January 2027 Intake',
       body: 'All enrolled students in Short Courses are invited to attend the Virtual Orientation Day School on Saturday at 9:00 AM via Zoom LMS.',
       audience: 'all',
       course_slug: null
     },
     {
       title: 'Python for Beginners: Assignment 1 Released',
-      body: 'Assignment 01 on Control Flow and Functions is now available under Study Packs. Submission deadline is November 20th, 2026.',
+      body: 'Assignment 01 on Control Flow and Functions is now available under Study Packs. Submission deadline is January 20th, 2027.',
       audience: 'course',
       course_slug: python ? python.slug : null
     }
@@ -268,6 +267,7 @@ async function main() {
     full_name: 'OUSL Super Administrator',
     phone: '011 2881000',
     nic: '',
+    centre: 'Nawala (Colombo)',
     role: 'superadmin'
   })
 
@@ -278,6 +278,7 @@ async function main() {
       full_name: 'OUSL Administrator',
       phone: '011 2881001',
       nic: '',
+      centre: 'Nawala (Colombo)',
       role: 'admin',
       created_by: superAdmin._id
     })
@@ -292,6 +293,7 @@ async function main() {
       full_name: 'Dr. V. Sivalogathasan',
       phone: '011 2881002',
       nic: '',
+      centre: 'Nawala (Colombo)',
       role: 'instructor',
       title: 'Senior Lecturer',
       department: 'Department of Management Studies',
@@ -318,7 +320,8 @@ async function main() {
       password: studentPassword,
       full_name: 'Saman Kumara',
       phone: '071 2345678',
-      nic: '',
+      nic: '199812345678',
+      centre: 'Kandy Regional Centre',
       role: 'student'
     })
   } else {

@@ -6,18 +6,21 @@ import {
   RiArrowRightLine
 } from 'react-icons/ri'
 import { Hero, Breadcrumb, Button, CtaBlock } from '../components/ui'
-import { allShortCourses } from '../data/coursesData'
+import { useCourses } from '../hooks/useCourses'
 import { regionalCentres } from '../data/site'
 import { useAuth } from '../context/AuthContext'
 import { api } from '../lib/api'
+import { SLIP_RULES, checkUpload, formatSize } from '../lib/files'
 
 export default function Apply() {
   const { user } = useAuth() || {}
   const [searchParams] = useSearchParams()
-  const initialCourseSlug = searchParams.get('course') || allShortCourses[0].slug
+  // Courses (title, fee, faculty, duration) come from the database
+  const { courses, loading } = useCourses()
 
-  const [selectedSlug, setSelectedSlug] = useState(initialCourseSlug)
-  const selectedCourse = allShortCourses.find((c) => c.slug === selectedSlug) || allShortCourses[0]
+  const [selectedSlug, setSelectedSlug] = useState(searchParams.get('course') || '')
+  // The chosen course, or the first one until the applicant picks something
+  const selectedCourse = courses.find((c) => c.slug === selectedSlug) || courses[0]
 
   const [formData, setFormData] = useState({
     fullName: '',
@@ -40,6 +43,8 @@ export default function Apply() {
   const [appId, setAppId] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState('')
+  const [slipFile, setSlipFile] = useState(null) // optional photo or scan of the bank deposit slip
+  const [slipError, setSlipError] = useState('')
 
   useEffect(() => {
     if (searchParams.get('course')) {
@@ -55,21 +60,39 @@ export default function Apply() {
     }))
   }
 
+  const handleSlipChange = (e) => {
+    const file = e.target.files && e.target.files[0]
+    setSlipError('')
+    if (!file) {
+      setSlipFile(null)
+      return
+    }
+    const problem = checkUpload(file, SLIP_RULES)
+    if (problem) {
+      setSlipFile(null)
+      setSlipError(problem)
+      e.target.value = ''
+      return
+    }
+    setSlipFile(file)
+  }
+
   const handleSubmit = async (e) => {
     e.preventDefault()
+    if (slipError) {
+      setSubmitError(slipError)
+      return
+    }
     setSubmitting(true)
     setSubmitError('')
 
     try {
-      const res = await api('/applications', {
-        method: 'POST',
-        body: {
-          courseSlug: selectedSlug,
-          courseTitle: selectedCourse.title,
-          amount: selectedCourse.fee,
-          ...formData
-        }
-      })
+      // Sent as a form so the deposit slip file can travel with the application
+      const form = new FormData()
+      form.append('courseSlug', selectedCourse.slug) // the server takes the title and fee from the database
+      Object.entries(formData).forEach(([key, value]) => form.append(key, String(value)))
+      if (slipFile) form.append('depositSlip', slipFile)
+      const res = await api('/applications', { method: 'POST', body: form })
       setAppId(res.appRef)
       setSubmitted(true)
       window.scrollTo({ top: 300, behavior: 'smooth' })
@@ -78,6 +101,16 @@ export default function Apply() {
     } finally {
       setSubmitting(false)
     }
+  }
+
+  if (!selectedCourse) {
+    return (
+      <section className="mx-auto max-w-[1000px] px-5 py-32 text-center" role="status" aria-live="polite">
+        <p className="text-sm font-semibold text-gray-600">
+          {loading ? 'Loading the application form\u2026' : 'The course list could not be loaded. Please try again later.'}
+        </p>
+      </section>
+    )
   }
 
   return (
@@ -177,11 +210,11 @@ export default function Apply() {
                   </label>
                   <select
                     id="selectedSlug"
-                    value={selectedSlug}
+                    value={selectedCourse.slug}
                     onChange={(e) => setSelectedSlug(e.target.value)}
                     className="w-full rounded-xl border border-gray-300 p-3 text-xs font-semibold text-brand-navy outline-none focus:border-brand-navy"
                   >
-                    {allShortCourses.map((c) => (
+                    {courses.map((c) => (
                       <option key={c.slug} value={c.slug}>
                         {c.title} ({c.fee})
                       </option>
@@ -436,11 +469,12 @@ export default function Apply() {
                       type="radio"
                       name="paymentMethod"
                       value="online_card"
+                      disabled
                       checked={formData.paymentMethod === 'online_card'}
                       onChange={handleChange}
                       className="text-brand-orange"
                     />
-                    Online Debit / Credit Card Payment
+                    Online Debit / Credit Card Payment (not available yet)
                   </label>
                 </div>
 
@@ -458,6 +492,23 @@ export default function Apply() {
                       placeholder="e.g. BOC-NWL-89421 or Journal No on receipt"
                       className="w-full rounded-xl border border-gray-300 p-3 text-xs text-gray-800 outline-none focus:border-brand-navy"
                     />
+                    <div className="mt-4">
+                      <label htmlFor="depositSlip" className="block text-xs font-bold text-gray-700 mb-1.5">
+                        Deposit slip photo or scan (optional, JPG, PNG or PDF, up to 5 MB)
+                      </label>
+                      <input
+                        id="depositSlip"
+                        name="depositSlip"
+                        type="file"
+                        accept=".jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf"
+                        onChange={handleSlipChange}
+                        className="block w-full text-xs text-gray-600 file:mr-3 file:rounded-lg file:border-0 file:bg-brand-navy file:px-3 file:py-2 file:text-xs file:font-bold file:text-white"
+                      />
+                      {slipError && <p className="mt-1 text-xs font-semibold text-brand-red">{slipError}</p>}
+                      {slipFile && !slipError && (
+                        <p className="mt-1 text-xs text-gray-500">Selected: {slipFile.name} ({formatSize(slipFile.size)})</p>
+                      )}
+                    </div>
                   </div>
                 ) : (
                   <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-xs text-emerald-800">

@@ -1,4 +1,5 @@
 import { Router } from 'express'
+import mongoose from 'mongoose'
 import Inquiry from '../models/Inquiry.js'
 import { requirePermission } from '../middleware/auth.js'
 import { asyncHandler } from '../lib/asyncHandler.js'
@@ -56,6 +57,37 @@ router.post('/', asyncHandler(async (req, res) => {
 router.get('/', requirePermission('inquiry:view'), asyncHandler(async (req, res) => {
   const inquiries = await Inquiry.find().sort({ _id: -1 }).lean()
   res.json({ success: true, inquiries: inquiries.map(serialize) })
+}))
+
+// 3. PATCH /api/inquiries/:id - answer or resolve an inquiry (admin and super admin)
+//    body: { status: 'Open' | 'In Progress' | 'Resolved', adminReply?: text }
+router.patch('/:id', requirePermission('inquiry:manage'), asyncHandler(async (req, res) => {
+  if (!mongoose.isObjectIdOrHexString(req.params.id)) {
+    return res.status(404).json({ success: false, message: 'Inquiry not found.' })
+  }
+
+  const b = req.body || {}
+  const update = {}
+
+  if (b.status !== undefined) {
+    const status = str(b.status)
+    if (!['Open', 'In Progress', 'Resolved'].includes(status)) {
+      return res.status(400).json({ success: false, message: 'Status must be Open, In Progress or Resolved.' })
+    }
+    update.status = status
+  }
+  if (b.adminReply !== undefined) {
+    update.admin_reply = str(b.adminReply).slice(0, 2000)
+  }
+  if (Object.keys(update).length === 0) {
+    return res.status(400).json({ success: false, message: 'Nothing to update. Send a status or an adminReply.' })
+  }
+
+  const inquiry = await Inquiry.findByIdAndUpdate(req.params.id, { $set: update }, { new: true, runValidators: true }).lean()
+  if (!inquiry) {
+    return res.status(404).json({ success: false, message: 'Inquiry not found.' })
+  }
+  res.json({ success: true, message: `Inquiry ${inquiry.ticket_ref} updated.`, inquiry: serialize(inquiry) })
 }))
 
 export default router

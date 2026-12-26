@@ -16,6 +16,10 @@ import Enrollment from '../models/Enrollment.js'
 import Material from '../models/Material.js'
 import Announcement from '../models/Announcement.js'
 import Grade from '../models/Grade.js'
+import Application from '../models/Application.js'
+import {
+  uploadMaterial, storedFileUrl, safeFileUrl, formatFileSize, removeStoredFile, discardUpload, usingCloudinary
+} from '../lib/cloudinary.js'
 import { requireAuth, requireStaff, requirePermission } from '../middleware/auth.js'
 import { hasPermission } from '../config/permissions.js'
 import { asyncHandler } from '../lib/asyncHandler.js'
@@ -23,6 +27,7 @@ import { serialize, serializeMany, serializeCourse } from '../lib/serialize.js'
 import { str, toList } from '../lib/text.js'
 import { getScope, enrollmentFilterFor, ownsCourse, nameInScope } from '../lib/scope.js'
 import { profileFields, PROFILE_SELECT } from '../lib/profile.js'
+import { reviewApplication, REVIEW_STATUSES, APPLICATION_STATUSES } from '../lib/applicationReview.js'
 import staffRoutes from './adminStaff.js'
 
 const router = Router()
@@ -267,45 +272,91 @@ router.get('/materials', requirePermission('material:manage'), asyncHandler(asyn
   res.json({ success: true, total: materials.length, materials: serializeMany(materials) })
 }))
 
-router.post('/materials', requirePermission('material:manage'), asyncHandler(async (req, res) => {
+// A material is either an uploaded file (multipart field "file") or a download link (filePath).
+router.post('/materials', requirePermission('material:manage'), uploadMaterial.single('file'), asyncHandler(async (req, res) => {
   const b = req.body || {}
   const courseTitle = str(b.courseTitleOrSlug)
   const name = str(b.name)
   if (!courseTitle || !name) {
+    await discardUpload(req.file)
     return res.status(400).json({ success: false, message: 'course and name are required.' })
   }
 
   const scope = await getScope(req.user)
   if (!nameInScope(scope, courseTitle)) {
+    await discardUpload(req.file)
     return forbidden(res, 'You can only add materials to courses assigned to you.')
+  }
+
+  const filePath = req.file ? storedFileUrl(req.file) : safeFileUrl(b.filePath)
+  if (!filePath) {
+    return res.status(400).json({
+      success: false,
+      message: 'Attach a file, or give a valid download link (https://... or /uploads/...).'
+    })
   }
 
   const material = await Material.create({
     course_title: courseTitle,
     name,
-    size: str(b.size) || 'N/A',
-    file_path: str(b.filePath)
+    size: req.file ? formatFileSize(req.file.size) : (str(b.size) || 'N/A'),
+    file_path: filePath,
+    cloudinary_id: req.file && usingCloudinary ? req.file.filename : ''
   })
   res.status(201).json({ success: true, message: 'Material added.', material: serialize(material) })
 }))
 
-router.put('/materials/:id', requirePermission('material:manage'), asyncHandler(async (req, res) => {
-  if (!isId(req.params.id)) return notFound(res, 'Material')
+router.put('/materials/:id', requirePermission('material:manage'), uploadMaterial.single('file'), asyncHandler(async (req, res) => {
+  if (!isId(req.params.id)) {
+    await discardUpload(req.file)
+    return notFound(res, 'Material')
+  }
   const material = await Material.findById(req.params.id)
-  if (!material) return notFound(res, 'Material')
+  if (!material) {
+    await discardUpload(req.file)
+    return notFound(res, 'Material')
+  }
 
   const scope = await getScope(req.user)
-  const b = req.body || {}
-  if (!nameInScope(scope, material.course_title) ||
-      (b.courseTitleOrSlug !== undefined && !nameInScope(scope, str(b.courseTitleOrSlug)))) {
+  if (!nameInScope(scope, material.course_title)) {
+    await discardUpload(req.file)
     return forbidden(res, 'You can only change materials of courses assigned to you.')
   }
 
-  if (b.courseTitleOrSlug !== undefined) material.course_title = str(b.courseTitleOrSlug)
-  if (b.name !== undefined) material.name = str(b.name)
-  if (b.size !== undefined) material.size = str(b.size) || 'N/A'
-  if (b.filePath !== undefined) material.file_path = str(b.filePath)
+  const b = req.body || {}
+  if (b.courseTitleOrSlug !== undefined) {
+    const nextTitle = str(b.courseTitleOrSlug)
+    if (nextTitle && !nameInScope(scope, nextTitle)) {
+      await discardUpload(req.file)
+      return forbidden(res, 'You can only move materials to courses assigned to you.')
+    }
+    if (nextTitle) material.course_title = nextTitle
+  }
+  if (b.name !== undefined && str(b.name)) material.name = str(b.name)
+
+  const oldFile = { file_path: material.file_path, cloudinary_id: material.cloudinary_id }
+  if (req.file) {
+    material.file_path = storedFileUrl(req.file)
+    material.size = formatFileSize(req.file.size)
+    material.cloudinary_id = usingCloudinary ? req.file.filename : ''
+  } else {
+    if (b.size !== undefined) material.size = str(b.size) || 'N/A'
+    const link = str(b.filePath)
+    if (link && link !== material.file_path) {
+      const safe = safeFileUrl(link)
+      if (!safe) {
+        return res.status(400).json({
+          success: false,
+          message: 'Give a valid download link (https://... or /uploads/...) or upload a file.'
+        })
+      }
+      material.file_path = safe
+      material.cloudinary_id = ''
+    }
+  }
+
   await material.save()
+  if (material.file_path !== oldFile.file_path) await removeStoredFile(oldFile)
   res.json({ success: true, message: 'Material updated.', material: serialize(material) })
 }))
 
@@ -319,7 +370,8 @@ router.delete('/materials/:id', requirePermission('material:manage'), asyncHandl
     return forbidden(res, 'You can only delete materials of courses assigned to you.')
   }
 
-  await Material.deleteOne({ _id: req.params.id })
+  await Material.deleteOne({ _id: material._id })
+  await removeStoredFile(material)
   res.json({ success: true, message: 'Material deleted.' })
 }))
 
@@ -522,6 +574,40 @@ router.delete('/grades/:id', requirePermission('grade:manage'), asyncHandler(asy
 
   await Grade.deleteOne({ _id: req.params.id })
   res.json({ success: true, message: 'Grade deleted.' })
+}))
+
+/* 6b. APPLICATIONS AND DEPOSIT VERIFICATION (admin and super admin) */
+
+// GET /api/admin/applications  (optional ?status=Pending Verification | Verified | Rejected)
+router.get('/applications', requirePermission('application:view'), asyncHandler(async (req, res) => {
+  const filter = {}
+  if (typeof req.query.status === 'string' && APPLICATION_STATUSES.includes(req.query.status)) {
+    filter.status = req.query.status
+  }
+  const rows = await Application.find(filter).sort({ _id: -1 }).lean()
+  res.json({ success: true, total: rows.length, applications: serializeMany(rows) })
+}))
+
+// PATCH /api/admin/applications/:id/verify   body: { status: 'Verified' | 'Rejected' }
+router.patch('/applications/:id/verify', requirePermission('application:verify'), asyncHandler(async (req, res) => {
+  if (!isId(req.params.id)) return notFound(res, 'Application')
+
+  const status = str(req.body && req.body.status)
+  if (!REVIEW_STATUSES.includes(status)) {
+    return res.status(400).json({ success: false, message: 'Status must be Verified or Rejected.' })
+  }
+
+  const application = await Application.findById(req.params.id)
+  if (!application) return notFound(res, 'Application')
+
+  const result = await reviewApplication(application, status, req.user.id)
+  res.json({
+    success: true,
+    message: `Application ${application.app_ref} marked as ${status}.`,
+    application: serialize(result.application),
+    paymentStatus: result.payment ? result.payment.status : null,
+    enrollmentStatus: result.enrollment ? result.enrollment.status : null
+  })
 }))
 
 /* 7. MY PROFILE (every staff role) */

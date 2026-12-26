@@ -12,10 +12,11 @@ import {
 } from 'react-icons/ri'
 import { Hero, Breadcrumb, SectionHeader, CtaBlock, Button } from '../components/ui'
 import { regionalCentres } from '../data/site'
-import { allShortCourses } from '../data/coursesData'
+import { useCourses } from '../hooks/useCourses'
 import { api } from '../lib/api'
 
 export default function Contact() {
+  const { courses } = useCourses() // course names for the inquiry drop-down
   const [form, setForm] = useState({
     name: '',
     email: '',
@@ -230,7 +231,7 @@ export default function Contact() {
                         className="w-full rounded-xl border border-gray-300 px-3.5 py-2.5 text-xs text-gray-800 outline-none focus:border-brand-navy"
                       >
                         <option value="">Select a Course or General Inquiry</option>
-                        {allShortCourses.slice(0, 20).map((c) => (
+                        {courses.slice(0, 20).map((c) => (
                           <option key={c.slug} value={c.title}>{c.title}</option>
                         ))}
                       </select>

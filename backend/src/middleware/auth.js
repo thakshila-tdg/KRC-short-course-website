@@ -28,7 +28,7 @@ export async function authenticate(req, res, next) {
     if (!decoded || !mongoose.isObjectIdOrHexString(decoded.id)) return next()
 
     const user = await User.findById(decoded.id)
-      .select('-password_hash -reset_token_hash -reset_token_expiry')
+      .select('-password_hash -reset_code_hash -reset_token_hash -reset_token_expiry')
       .lean()
     if (user) req.user = { ...user, id: String(user._id) }
     next()

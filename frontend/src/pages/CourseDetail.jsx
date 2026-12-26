@@ -16,25 +16,50 @@ import {
   RiCheckLine
 } from 'react-icons/ri'
 import { Hero, Breadcrumb, CourseCard, CtaBlock, Button, Badge } from '../components/ui'
-import { allShortCourses } from '../data/coursesData'
+import { useCourse, useCourses } from '../hooks/useCourses'
 
 export default function CourseDetail() {
   const { slug } = useParams()
   const [copied, setCopied] = useState(false)
 
-  // Find course
-  const course = allShortCourses.find(
-    (c) => c.slug === slug || c.slug.includes(slug) || slug.includes(c.slug)
-  ) || allShortCourses[0]
+  // The course comes from the database (GET /api/courses/:slug); related courses from the summary list
+  const { course, loading, notFound } = useCourse(slug)
+  const { courses: allCourses } = useCourses()
 
-  const relatedCourses = allShortCourses
-    .filter((c) => c.slug !== course.slug && (c.category === course.category || c.faculty === course.faculty))
-    .slice(0, 3)
+  const relatedCourses = course
+    ? allCourses
+        .filter((c) => c.slug !== course.slug && (c.category === course.category || c.faculty === course.faculty))
+        .slice(0, 3)
+    : []
 
   const copyLink = () => {
     navigator.clipboard.writeText(window.location.href)
     setCopied(true)
     setTimeout(() => setCopied(false), 2000)
+  }
+
+  if (loading) {
+    return (
+      <section className="mx-auto max-w-[1280px] px-5 py-32 text-center" role="status" aria-live="polite">
+        <p className="text-sm font-semibold text-gray-600">Loading course details&hellip;</p>
+      </section>
+    )
+  }
+
+  if (notFound || !course) {
+    return (
+      <section className="mx-auto max-w-[960px] px-5 py-28 text-center">
+        <h1 className="text-3xl font-extrabold text-brand-navy">Course not found</h1>
+        <p className="mt-3 text-gray-600">
+          We could not find that course. It may have been renamed or removed from the catalogue.
+        </p>
+        <div className="mt-8">
+          <Button to="/short-courses" variant="primary" className="px-8 py-4">
+            Browse all courses
+          </Button>
+        </div>
+      </section>
+    )
   }
 
   return (

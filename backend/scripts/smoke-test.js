@@ -31,6 +31,16 @@ async function call(method, route, { token, body } = {}) {
   return { status: res.status, data }
 }
 
+// Same as call(), but sends a multipart form (file uploads)
+async function callForm(method, route, form, { token } = {}) {
+  const res = await fetch(BASE + route, {
+    method,
+    headers: { ...(token && { Authorization: `Bearer ${token}` }) },
+    body: form
+  })
+  const data = await res.json().catch(() => null)
+  return { status: res.status, data, headers: res.headers }
+}
 function expect(condition, message) {
   if (!condition) throw new Error(message)
 }
@@ -77,6 +87,32 @@ await check('GET /courses/:slug returns one course', async () => {
 await check('GET /courses/unknown returns 404', async () => {
   const { status } = await call('GET', '/courses/this-course-does-not-exist')
   expect(status === 404, `status ${status}`)
+})
+
+await check('GET /courses list is a lightweight summary', async () => {
+  const { status, data } = await call('GET', '/courses')
+  expect(status === 200, `status ${status}`)
+  const c = data.courses[0]
+  expect(c.title && c.fee && c.slug, 'summary fields missing')
+  expect(c.curriculum === undefined && c.overview === undefined, 'list should not include long text')
+})
+
+await check('GET /courses?view=full returns every field', async () => {
+  const { status, data } = await call('GET', '/courses?view=full&limit=1')
+  expect(status === 200 && data.courses.length === 1, `status ${status}`)
+  expect(Array.isArray(data.courses[0].curriculum), 'full view should include the curriculum')
+})
+
+await check('GET /courses?featured=true returns featured courses only', async () => {
+  const { status, data } = await call('GET', '/courses?featured=true')
+  expect(status === 200, `status ${status}`)
+  expect(data.courses.every((c) => c.featured === true), 'a non-featured course was returned')
+})
+
+await check('GET /courses/meta returns categories and modes', async () => {
+  const { status, data } = await call('GET', '/courses/meta')
+  expect(status === 200, `status ${status}`)
+  expect(data.categories.length > 0 && data.modes.length > 0, 'meta lists are empty (run: npm run seed)')
 })
 
 await check('Super admin login works and returns permissions', async () => {
@@ -147,6 +183,12 @@ await check('POST /inquiries creates a ticket', async () => {
 await check('POST /auth/forgot-password answers successfully', async () => {
   const { status, data } = await call('POST', '/auth/forgot-password', { body: { email: process.env.SEED_STUDENT_EMAIL } })
   expect(status === 200 && data.success, `status ${status}`)
+  expect(data.resetToken === undefined && data.code === undefined, 'the reset code must never be in the response')
+})
+
+await check('POST /auth/verify-reset-code refuses a badly formed code', async () => {
+  const { status, data } = await call('POST', '/auth/verify-reset-code', { body: { email: process.env.SEED_STUDENT_EMAIL, code: 'abc' } })
+  expect(status === 400 && !data.resetToken, `status ${status}`)
 })
 
 // ---- Role-based access checks (run only when the demo accounts exist) ----
@@ -182,6 +224,141 @@ if (instructorLogin) {
     expect(a.status === 403 && b.status === 403, `statuses ${a.status} / ${b.status}`)
   })
 }
+
+await check('Admin lists applications; a student cannot (403)', async () => {
+  const asAdmin = await call('GET', '/admin/applications', { token: adminToken })
+  expect(asAdmin.status === 200 && Array.isArray(asAdmin.data.applications), `admin status ${asAdmin.status}`)
+  const asStudent = await call('GET', '/admin/applications', { token: studentToken })
+  expect(asStudent.status === 403, `student status ${asStudent.status}`)
+})
+
+await check('Deposit verification: apply, verify, reject, apply again, bad input refused', async () => {
+  const stamp = Date.now()
+  const course = await call('GET', '/courses?limit=1')
+  const slug = course.data.courses[0].slug
+  const applicant = {
+    courseSlug: slug, fullName: 'Smoke Test Applicant', nic: `SMOKE${stamp}`,
+    email: `smoke-app-${stamp}@example.com`, phone: '0771234567', centre: 'Kandy'
+  }
+  const applied = await call('POST', '/applications', { body: applicant })
+  expect(applied.status === 201, `apply status ${applied.status}`)
+
+  const list = await call('GET', '/admin/applications', { token: adminToken })
+  const mine = list.data.applications.find((a) => a.app_ref === applied.data.appRef)
+  expect(mine && mine.status === 'Pending Verification', 'new application should be Pending Verification')
+
+  const bad = await call('PATCH', `/admin/applications/${mine.id}/verify`, { token: adminToken, body: { status: 'Maybe' } })
+  expect(bad.status === 400, `invalid status gave ${bad.status}`)
+  const missing = await call('PATCH', '/admin/applications/000000000000000000000000/verify', { token: adminToken, body: { status: 'Verified' } })
+  expect(missing.status === 404, `unknown id gave ${missing.status}`)
+  const asStudent = await call('PATCH', `/admin/applications/${mine.id}/verify`, { token: studentToken, body: { status: 'Verified' } })
+  expect(asStudent.status === 403, `student verify gave ${asStudent.status}`)
+
+  const ok = await call('PATCH', `/admin/applications/${mine.id}/verify`, { token: adminToken, body: { status: 'Verified' } })
+  expect(ok.status === 200 && ok.data.application.status === 'Verified', `verify status ${ok.status}`)
+  const back = await call('PATCH', `/admin/applications/${mine.id}/verify`, { token: adminToken, body: { status: 'Rejected' } })
+  expect(back.status === 200 && back.data.application.status === 'Rejected', `reject status ${back.status}`)
+
+  const stranger = await call('POST', '/applications', { body: { ...applicant, email: `smoke-other-${stamp}@example.com` } })
+  expect(stranger.status === 409, `another email reusing a rejected NIC gave ${stranger.status}`)
+  const again = await call('POST', '/applications', { body: applicant })
+  expect(again.status === 201 && again.data.appRef !== applied.data.appRef, `apply again after rejection gave ${again.status}`)
+  const twice = await call('POST', '/applications', { body: applicant })
+  expect(twice.status === 409, `second pending application gave ${twice.status}`)
+})
+
+await check('Inquiries: admin resolves with a reply; a student cannot (403)', async () => {
+  const stamp = Date.now()
+  const made = await call('POST', '/inquiries', {
+    body: { fullName: 'Smoke Test', email: `smoke-inq-${stamp}@example.com`, message: 'Smoke test inquiry' }
+  })
+  expect(made.status === 201, `create status ${made.status}`)
+  const list = await call('GET', '/inquiries', { token: adminToken })
+  const mine = list.data.inquiries.find((i) => i.ticket_ref === made.data.ticketRef)
+  expect(mine && mine.status === 'Open', 'new inquiry should be Open')
+
+  const asStudent = await call('PATCH', `/inquiries/${mine.id}`, { token: studentToken, body: { status: 'Resolved' } })
+  expect(asStudent.status === 403, `student patch gave ${asStudent.status}`)
+  const bad = await call('PATCH', `/inquiries/${mine.id}`, { token: adminToken, body: { status: 'Done' } })
+  expect(bad.status === 400, `invalid status gave ${bad.status}`)
+
+  const ok = await call('PATCH', `/inquiries/${mine.id}`, { token: adminToken, body: { status: 'Resolved', adminReply: 'Handled by smoke test.' } })
+  expect(ok.status === 200 && ok.data.inquiry.status === 'Resolved' && ok.data.inquiry.admin_reply === 'Handled by smoke test.', `resolve status ${ok.status}`)
+})
+
+await check('Deposit slip upload: PNG stored, web page refused, javascript: link dropped', async () => {
+  const stamp = Date.now()
+  const course = await call('GET', '/courses?limit=1')
+  const slug = course.data.courses[0].slug
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64')
+  const makeForm = (tag, file) => {
+    const f = new FormData()
+    f.append('courseSlug', slug)
+    f.append('fullName', 'Smoke Test Applicant')
+    f.append('nic', `SMOKE${stamp}${tag}`)
+    f.append('email', `smoke-slip-${stamp}${tag}@example.com`)
+    f.append('phone', '0771234567')
+    f.append('centre', 'Kandy')
+    if (file) f.append('depositSlip', file.blob, file.name)
+    return f
+  }
+
+  const good = await callForm('POST', '/applications', makeForm('a', { blob: new Blob([png], { type: 'image/png' }), name: 'slip.png' }))
+  expect(good.status === 201, `png upload status ${good.status}`)
+  const bad = await callForm('POST', '/applications', makeForm('b', { blob: new Blob(['<script>alert(1)</script>'], { type: 'text/html' }), name: 'slip.html' }))
+  expect(bad.status === 400 && /not allowed/i.test(bad.data.message), `html upload status ${bad.status}`)
+  const fake = new FormData()
+  for (const [k, v] of [['courseSlug', slug], ['fullName', 'Smoke Test Applicant'], ['nic', `SMOKE${stamp}c`], ['email', `smoke-slip-${stamp}c@example.com`], ['phone', '0771234567'], ['centre', 'Kandy'], ['depositSlipUrl', 'javascript:alert(1)']]) fake.append(k, v)
+  const dropped = await callForm('POST', '/applications', fake)
+  expect(dropped.status === 201, `link application status ${dropped.status}`)
+
+  const list = await call('GET', '/admin/applications', { token: adminToken })
+  const withSlip = list.data.applications.find((a) => a.app_ref === good.data.appRef)
+  expect(withSlip && /^(https?:\/\/|\/uploads\/)/.test(withSlip.deposit_slip_url), 'stored slip link missing')
+  const noSlip = list.data.applications.find((a) => a.app_ref === dropped.data.appRef)
+  expect(noSlip && noSlip.deposit_slip_url === '', 'javascript: link should have been dropped')
+  if (withSlip.deposit_slip_url.startsWith('/uploads/')) {
+    const file = await fetch(BASE.replace(/\/api$/, '') + withSlip.deposit_slip_url)
+    expect(file.status === 200 && /image\/png/.test(file.headers.get('content-type')), `slip download status ${file.status}`)
+    expect(file.headers.get('x-content-type-options') === 'nosniff', 'nosniff header missing')
+  }
+})
+
+await check('Learning material upload: add, download, wrong type refused, delete', async () => {
+  const course = await call('GET', '/courses?limit=1')
+  const title = course.data.courses[0].title
+  const pdf = Buffer.from('%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF')
+  const form = (name, type, fileName) => {
+    const f = new FormData()
+    f.append('courseTitleOrSlug', title)
+    f.append('name', 'Smoke Test Material')
+    if (fileName) f.append('file', new Blob([pdf], { type }), fileName)
+    return f
+  }
+
+  const asStudent = await callForm('POST', '/admin/materials', form('x', 'application/pdf', 'm.pdf'), { token: studentToken })
+  expect(asStudent.status === 403, `student upload status ${asStudent.status}`)
+  const wrongType = await callForm('POST', '/admin/materials', form('x', 'application/octet-stream', 'm.exe'), { token: adminToken })
+  expect(wrongType.status === 400, `exe upload status ${wrongType.status}`)
+  const noFile = await callForm('POST', '/admin/materials', form('x', 'application/pdf', null), { token: adminToken })
+  expect(noFile.status === 400, `no file status ${noFile.status}`)
+
+  const added = await callForm('POST', '/admin/materials', form('x', 'application/pdf', 'smoke.pdf'), { token: adminToken })
+  expect(added.status === 201, `upload status ${added.status}`)
+  const m = added.data.material
+  expect(/^(https?:\/\/|\/uploads\/)/.test(m.file_path) && m.size && m.size !== 'N/A', 'file link or size missing')
+  if (m.file_path.startsWith('/uploads/')) {
+    const file = await fetch(BASE.replace(/\/api$/, '') + m.file_path)
+    expect(file.status === 200 && /pdf/.test(file.headers.get('content-type')), `file download status ${file.status}`)
+  }
+
+  const removed = await call('DELETE', `/admin/materials/${m.id}`, { token: adminToken })
+  expect(removed.status === 200, `delete status ${removed.status}`)
+  if (m.file_path.startsWith('/uploads/')) {
+    const gone = await fetch(BASE.replace(/\/api$/, '') + m.file_path)
+    expect(gone.status === 404, `deleted file still served (${gone.status})`)
+  }
+})
 
 await check('Super admin can create and remove an instructor (temporary password flow)', async () => {
   const email = `smoke-${Date.now()}@example.com`

@@ -15,6 +15,8 @@ import {
   RiArrowRightSLine,
   RiShieldUserFill,
   RiTeamLine,
+  RiFileList3Line,
+  RiMailLine,
 } from 'react-icons/ri'
 import { roleLabel } from '../../lib/permissions'
 
@@ -24,6 +26,8 @@ const navItems = [
   { to: '/admin/courses', label: 'Manage Courses', instructorLabel: 'My Courses', icon: RiBookOpenLine, permission: 'course:view' },
   { to: '/admin/staff', label: 'Manage Staff', icon: RiTeamLine, permission: 'staff:view' },
   { to: '/admin/students', label: 'Students', icon: RiUserLine, permission: 'student:view' },
+  { to: '/admin/applications', label: 'Applications', icon: RiFileList3Line, permission: 'application:view' },
+  { to: '/admin/inquiries', label: 'Inquiries', icon: RiMailLine, permission: 'inquiry:view' },
   { to: '/admin/materials', label: 'Learning Materials', icon: RiFileTextLine, permission: 'material:manage' },
   { to: '/admin/announcements', label: 'Announcements', icon: RiNotification3Line, permission: 'announcement:manage' },
   { to: '/admin/grades', label: 'Grades & Marks', icon: RiBarChartLine, permission: 'grade:manage' },

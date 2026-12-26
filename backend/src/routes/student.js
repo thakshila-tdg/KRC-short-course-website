@@ -31,7 +31,12 @@ async function loadEnrollments(userId) {
   return serializeMany(rows)
 }
 
-async function loadMaterialsFor(enrolled) {
+// Materials open only after the deposit is verified. Pending and Rejected enrollments get none.
+// (Records saved without a status count as Active, the default in the Enrollment model.)
+const STATUSES_WITH_MATERIALS = ['Active', 'Completed']
+
+async function loadMaterialsFor(enrollments) {
+  const enrolled = enrollments.filter((e) => STATUSES_WITH_MATERIALS.includes(e.status || 'Active'))
   if (enrolled.length === 0) return []
   const all = await Material.find().sort({ _id: 1 }).lean()
   return serializeMany(materialsForEnrollments(enrolled, all))

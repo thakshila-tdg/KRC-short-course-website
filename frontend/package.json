@@ -14,8 +14,10 @@
     "test:api": "node server/test-api.js"
   },
   "dependencies": {
+    "i18next": "^27.2.11",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
+    "react-i18next": "^18.0.3",
     "react-icons": "5.3.0",
     "react-router-dom": "^6.26.2"
   },
